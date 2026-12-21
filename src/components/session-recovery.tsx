@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+
+import { authClient } from '@/lib/auth-client';
+import { colors, spacing } from '@/theme';
+
+import { Button } from './button';
+import { AppText } from './text';
+
+/** Dopo quanto un collegamento che non riparte smette di essere "un attimo". */
+const GRACE_MS = 4000;
+const RETRY_MS = 6000;
+
+type SessionCheck = 'valid' | 'invalid' | 'unreachable';
+
+async function checkSession(): Promise<SessionCheck> {
+  try {
+    const result = await authClient.getSession();
+    if (result.error) {
+      // Il server ha risposto che la sessione non vale più (password cambiata, scadenza).
+      return result.error.status === 401 || result.error.status === 403 ? 'invalid' : 'unreachable';
+    }
+    return result.data?.session ? 'valid' : 'invalid';
+  } catch {
+    return 'unreachable';
+  }
+}
+
+/**
+ * Rimedia a una sessione rimasta a metà: salvata sul dispositivo ma non più
+ * collegata a Convex. Succede se la rete manca nel momento in cui il
+ * collegamento va rinnovato. Invece di buttare fuori Milo, l'app aspetta che
+ * la rete torni e si ricollega da sola; se invece la sessione non vale più,
+ * la chiude e torna alla schermata di accesso.
+ */
+export function SessionRecovery({
+  stalled,
+  onReconnect,
+}: {
+  stalled: boolean;
+  onReconnect: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const busy = useRef(false);
+
+  const recover = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setChecking(true);
+    try {
+      const outcome = await checkSession();
+      if (outcome === 'valid') {
+        onReconnect();
+      } else if (outcome === 'invalid') {
+        await authClient.signOut().catch(() => undefined);
+      }
+    } finally {
+      busy.current = false;
+      setChecking(false);
+    }
+  }, [onReconnect]);
+
+  useEffect(() => {
+    if (!stalled) {
+      setVisible(false);
+      return;
+    }
+    const grace = setTimeout(() => {
+      setVisible(true);
+      void recover();
+    }, GRACE_MS);
+    const retry = setInterval(() => void recover(), GRACE_MS + RETRY_MS);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void recover();
+    });
+    return () => {
+      clearTimeout(grace);
+      clearInterval(retry);
+      subscription.remove();
+    };
+  }, [stalled, recover]);
+
+  if (!stalled || !visible) return null;
+  return (
+    <View accessibilityRole="alert" style={styles.overlay}>
+      <ActivityIndicator color={colors.accent} size="large" />
+      <AppText variant="heading" style={styles.center}>
+        Mi sto ricollegando
+      </AppText>
+      <AppText style={styles.center}>
+        Sembra che manchi la connessione. Appena torna, l’agenda riparte da sola: non serve
+        rifare l’accesso.
+      </AppText>
+      <View style={styles.actions}>
+        <Button label="Riprova adesso" loading={checking} onPress={() => void recover()} />
+        <Button
+          label="Esci dall’account"
+          variant="ghost"
+          onPress={() => void authClient.signOut().catch(() => undefined)}
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.xxl,
+    gap: spacing.md,
+  },
+  center: { textAlign: 'center', maxWidth: 420 },
+  actions: { gap: spacing.sm, marginTop: spacing.md, minWidth: 240 },
+});

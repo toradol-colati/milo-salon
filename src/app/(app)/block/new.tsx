@@ -1,0 +1,10 @@
+import { Screen, ScreenHeader } from '@/components/screen';
+import { AppText } from '@/components/text';
+
+export default function Placeholder() {
+  return (
+    <Screen header={<ScreenHeader title="block/new" leading="close" />}>
+      <AppText>In costruzione</AppText>
+    </Screen>
+  );
+}
