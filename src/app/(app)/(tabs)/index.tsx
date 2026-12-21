@@ -1,10 +1,260 @@
-import { Screen, ScreenHeader } from '@/components/screen';
-import { AppText } from '@/components/text';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-export default function Placeholder() {
+import { DayGrid, dayGridOffset } from '@/components/agenda/day-grid';
+import { WeekGrid, WeekHeader } from '@/components/agenda/week-grid';
+import { WeekStrip } from '@/components/agenda/week-strip';
+import { Button, IconButton } from '@/components/button';
+import { DateDialog } from '@/components/date-dialog';
+import { Loading } from '@/components/feedback';
+import { Segmented } from '@/components/fields';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from '@/components/icons';
+import { AppText } from '@/components/text';
+import { setAgendaView, showAgendaDate, useAgendaState, type AgendaView } from '@/lib/agenda-store';
+import { useStaffQuery } from '@/lib/convex';
+import { useNow } from '@/lib/now';
+import { colors, MAX_CONTENT_WIDTH, radius, shadow, spacing } from '@/theme';
+import { api } from '@convex/_generated/api';
+import { agendaWindow, clipToDay, type MinuteRange } from '@shared/agenda';
+import { capitalize, formatDayMonth, formatWeekRange, WEEKDAYS } from '@shared/format';
+import { overlaps } from '@shared/slots';
+import {
+  addDays,
+  dateKeyOf,
+  dayBounds,
+  startOfWeek,
+  toShopTime,
+  weekdayOf,
+  type DateKey,
+} from '@shared/time';
+
+const VIEW_OPTIONS: { value: AgendaView; label: string }[] = [
+  { value: 'day', label: 'Giorno' },
+  { value: 'week', label: 'Settimana' },
+];
+
+export default function AgendaScreen() {
+  const insets = useSafeAreaInsets();
+  const now = useNow();
+  const today = dateKeyOf(now);
+  const nowMinutes = toShopTime(now).minutes;
+  const { dateKey, view, followsToday } = useAgendaState();
+  const weekStart = startOfWeek(dateKey);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  // Si carica sempre la settimana intera: passare da un giorno all'altro è immediato.
+  const agenda = useStaffQuery(api.agenda.range, {
+    from: dayBounds(weekStart).start,
+    to: dayBounds(addDays(weekStart, 6)).end,
+  });
+  const settings = useStaffQuery(api.settings.get);
+  const loaded = agenda !== undefined && settings !== undefined;
+
+  // L'app è rimasta aperta dalla sera prima: si passa da sola al giorno nuovo.
+  useEffect(() => {
+    if (followsToday && dateKey !== today) showAgendaDate(today);
+  }, [followsToday, dateKey, today]);
+
+  const window: MinuteRange | null = loaded
+    ? agendaWindow(
+        settings.weeklyHours,
+        agenda.appointments.flatMap(
+          (appointment) => clipToDay(appointment, dateKeyOf(appointment.start)) ?? [],
+        ),
+      )
+    : null;
+
+  // Aprendo un giorno si parte dall'ora attuale (oggi) o dall'apertura (gli altri giorni).
+  const firstOpening = loaded ? settings.weeklyHours[weekdayOf(dateKey)]?.[0]?.start : undefined;
+  const scrollTarget = dateKey === today ? nowMinutes - 60 : (firstOpening ?? 9 * 60) - 30;
+  const scrollKey = `${view}-${dateKey}-${loaded}`;
+  const appliedScrollKey = useRef('');
+  useEffect(() => {
+    if (window === null || view !== 'day' || appliedScrollKey.current === scrollKey) return;
+    appliedScrollKey.current = scrollKey;
+    scroll.current?.scrollTo({ y: dayGridOffset(window, scrollTarget), animated: false });
+  }, [scrollKey, scrollTarget, view, window]);
+
+  const counts: Record<DateKey, number> = {};
+  for (const appointment of agenda?.appointments ?? []) {
+    const key = dateKeyOf(appointment.start);
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+
+  const day = dayBounds(dateKey);
+  const dayAppointments = (agenda?.appointments ?? []).filter((appointment) =>
+    overlaps(appointment, day),
+  );
+  const dayBlocks = (agenda?.blocks ?? []).filter((block) => overlaps(block, day));
+  const showsToday = view === 'day' ? dateKey === today : weekStart === startOfWeek(today);
+
+  const openAppointment = (id: string) =>
+    router.push({ pathname: '/appointment/[id]', params: { id } });
+  const openDay = (target: DateKey) => showAgendaDate(target, 'day');
+
   return (
-    <Screen bottomInset={false} header={<ScreenHeader title="index" leading="none" />}>
-      <AppText>In costruzione</AppText>
-    </Screen>
+    <View style={styles.screen}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={styles.inner}>
+          <View style={styles.titleRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Scegli un giorno dal calendario"
+              onPress={() => setCalendarOpen(true)}
+              style={styles.title}
+              testID="agenda-title">
+              <AppText variant="overline" color={showsToday ? colors.accentText : colors.muted}>
+                {view === 'week'
+                  ? 'Settimana'
+                  : `${capitalize(WEEKDAYS[weekdayOf(dateKey)])}${dateKey === today ? ' · oggi' : ''}`}
+              </AppText>
+              <View style={styles.titleDate}>
+                <AppText accessibilityRole="header" variant="title" numberOfLines={1}>
+                  {view === 'week' ? formatWeekRange(weekStart) : formatDayMonth(dateKey)}
+                </AppText>
+                <ChevronDownIcon color={colors.faint} size={20} />
+              </View>
+            </Pressable>
+            {showsToday ? null : (
+              <Button
+                label="Oggi"
+                variant="secondary"
+                size="compact"
+                onPress={() => showAgendaDate(today)}
+                testID="agenda-today"
+              />
+            )}
+            <IconButton
+              icon={ChevronLeftIcon}
+              label="Settimana precedente"
+              onPress={() => showAgendaDate(addDays(dateKey, -7))}
+              testID="agenda-prev"
+            />
+            <IconButton
+              icon={ChevronRightIcon}
+              label="Settimana successiva"
+              onPress={() => showAgendaDate(addDays(dateKey, 7))}
+              testID="agenda-next"
+            />
+          </View>
+          <Segmented options={VIEW_OPTIONS} value={view} onChange={setAgendaView} />
+          {view === 'day' ? (
+            <WeekStrip
+              weekStart={weekStart}
+              selected={dateKey}
+              today={today}
+              counts={counts}
+              onSelect={showAgendaDate}
+            />
+          ) : (
+            <WeekHeader weekStart={weekStart} today={today} onPressDay={openDay} />
+          )}
+        </View>
+      </View>
+
+      {!loaded || window === null ? (
+        <Loading />
+      ) : (
+        <ScrollView ref={scroll} style={styles.flex} contentContainerStyle={styles.scrollContent}>
+          <View style={styles.inner}>
+            {view === 'day' ? (
+              <>
+                <DayGrid
+                  dateKey={dateKey}
+                  window={window}
+                  bands={settings.weeklyHours[weekdayOf(dateKey)] ?? []}
+                  appointments={dayAppointments}
+                  blocks={dayBlocks}
+                  nowMinutes={dateKey === today ? nowMinutes : null}
+                  tapStepMinutes={Math.max(settings.slotStepMinutes, 15)}
+                  onPressSlot={(start) =>
+                    router.push({
+                      pathname: '/appointment/new',
+                      params: { date: dateKey, start: String(start) },
+                    })
+                  }
+                  onLongPressSlot={(start) =>
+                    router.push({
+                      pathname: '/block/new',
+                      params: { date: dateKey, start: String(start) },
+                    })
+                  }
+                  onPressAppointment={openAppointment}
+                  onPressBlock={() => router.navigate('/blocks')}
+                />
+                <AppText variant="small" style={styles.hint}>
+                  Tocca un orario per inserire un appuntamento. Tieni premuto per bloccarlo.
+                </AppText>
+              </>
+            ) : (
+              <WeekGrid
+                weekStart={weekStart}
+                today={today}
+                window={window}
+                weeklyHours={settings.weeklyHours}
+                appointments={agenda.appointments}
+                blocks={agenda.blocks}
+                nowMinutes={nowMinutes}
+                onPressDay={openDay}
+                onPressAppointment={openAppointment}
+              />
+            )}
+          </View>
+        </ScrollView>
+      )}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Nuovo appuntamento"
+        onPress={() => router.push({ pathname: '/appointment/new', params: { date: dateKey } })}
+        testID="agenda-add"
+        style={({ pressed }) => [styles.fab, pressed ? styles.fabPressed : null]}>
+        <PlusIcon color={colors.inkStrong} size={28} strokeWidth={2.25} />
+      </Pressable>
+
+      <DateDialog
+        visible={calendarOpen}
+        value={dateKey}
+        today={today}
+        onSelect={(selected) => {
+          showAgendaDate(selected);
+          setCalendarOpen(false);
+        }}
+        onClose={() => setCalendarOpen(false)}
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  screen: { flex: 1, backgroundColor: colors.background },
+  header: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  inner: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', gap: spacing.sm },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  title: { flex: 1, minWidth: 0 },
+  titleDate: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  scrollContent: { paddingBottom: 96 },
+  hint: { textAlign: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
+  fab: {
+    position: 'absolute',
+    right: spacing.lg,
+    bottom: spacing.lg,
+    width: 60,
+    height: 60,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadow,
+  },
+  fabPressed: { backgroundColor: '#f05e10' },
+});

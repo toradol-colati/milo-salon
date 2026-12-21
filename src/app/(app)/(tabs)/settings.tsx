@@ -1,10 +1,96 @@
-import { Screen, ScreenHeader } from '@/components/screen';
-import { AppText } from '@/components/text';
+import Constants from 'expo-constants';
+import { router } from 'expo-router';
 
-export default function Placeholder() {
+import { Button } from '@/components/button';
+import { CardList, ListRow } from '@/components/card';
+import { useFeedback } from '@/components/feedback';
+import {
+  CalendarClockIcon,
+  ClockIcon,
+  LogOutIcon,
+  ScissorsIcon,
+  StoreIcon,
+} from '@/components/icons';
+import { Screen, ScreenHeader, Section } from '@/components/screen';
+import { AppText } from '@/components/text';
+import { authClient } from '@/lib/auth-client';
+import { useStaffQuery } from '@/lib/convex';
+import { api } from '@convex/_generated/api';
+
+export default function SettingsScreen() {
+  const feedback = useFeedback();
+  const me = useStaffQuery(api.me.get);
+  const settings = useStaffQuery(api.settings.get);
+  const services = useStaffQuery(api.services.list, {});
+
+  async function signOut() {
+    const confirmed = await feedback.confirm({
+      title: 'Uscire dall’account?',
+      message: 'Per rientrare serviranno email e password.',
+      confirmLabel: 'Esci',
+    });
+    if (confirmed) {
+      await authClient.signOut().catch(() => undefined);
+    }
+  }
+
   return (
-    <Screen bottomInset={false} header={<ScreenHeader title="settings" leading="none" />}>
-      <AppText>In costruzione</AppText>
+    <Screen bottomInset={false} header={<ScreenHeader title="Impostazioni" leading="none" />}>
+      <Section title="Negozio">
+        <CardList>
+          <ListRow
+            icon={ScissorsIcon}
+            title="Servizi e prezzi"
+            subtitle={
+              services === undefined
+                ? undefined
+                : services.length === 1
+                  ? '1 servizio attivo'
+                  : `${services.length} servizi attivi`
+            }
+            onPress={() => router.push('/settings/services')}
+            testID="settings-services"
+          />
+          <ListRow
+            icon={ClockIcon}
+            title="Orari di apertura"
+            subtitle="Giorni e fasce in cui si prendono appuntamenti"
+            onPress={() => router.push('/settings/hours')}
+            testID="settings-hours"
+          />
+          <ListRow
+            icon={CalendarClockIcon}
+            title="Regole dell’agenda"
+            subtitle="Ogni quanto inizia un appuntamento, limiti per i clienti"
+            onPress={() => router.push('/settings/rules')}
+            testID="settings-rules"
+          />
+          <ListRow
+            icon={StoreIcon}
+            title="Dati del negozio"
+            subtitle={settings?.shopName}
+            onPress={() => router.push('/settings/shop')}
+            testID="settings-shop"
+          />
+        </CardList>
+      </Section>
+
+      <Section title="Account">
+        <CardList>
+          <ListRow title={me?.name || 'Account'} subtitle={me?.email} />
+        </CardList>
+        <Button
+          label="Esci"
+          icon={LogOutIcon}
+          variant="secondary"
+          onPress={() => void signOut()}
+          testID="settings-sign-out"
+        />
+      </Section>
+
+      <AppText variant="small" style={{ textAlign: 'center' }}>
+        Milo Salon · versione {Constants.expoConfig?.version ?? '1.0.0'}
+      </AppText>
     </Screen>
   );
 }

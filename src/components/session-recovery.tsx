@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 
 import { authClient } from '@/lib/auth-client';
@@ -40,11 +40,16 @@ export function SessionRecovery({
   stalled: boolean;
   onReconnect: () => void;
 }) {
+  // Montato solo mentre il collegamento è fermo: ogni episodio riparte da zero.
+  return stalled ? <Recovery onReconnect={onReconnect} /> : null;
+}
+
+function Recovery({ onReconnect }: { onReconnect: () => void }) {
   const [visible, setVisible] = useState(false);
   const [checking, setChecking] = useState(false);
   const busy = useRef(false);
 
-  const recover = useCallback(async () => {
+  async function recover() {
     if (busy.current) return;
     busy.current = true;
     setChecking(true);
@@ -59,29 +64,28 @@ export function SessionRecovery({
       busy.current = false;
       setChecking(false);
     }
-  }, [onReconnect]);
+  }
+
+  const onGraceElapsed = useEffectEvent(() => {
+    setVisible(true);
+    void recover();
+  });
+  const onRetry = useEffectEvent(() => void recover());
 
   useEffect(() => {
-    if (!stalled) {
-      setVisible(false);
-      return;
-    }
-    const grace = setTimeout(() => {
-      setVisible(true);
-      void recover();
-    }, GRACE_MS);
-    const retry = setInterval(() => void recover(), GRACE_MS + RETRY_MS);
+    const grace = setTimeout(onGraceElapsed, GRACE_MS);
+    const retry = setInterval(onRetry, GRACE_MS + RETRY_MS);
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void recover();
+      if (state === 'active') onRetry();
     });
     return () => {
       clearTimeout(grace);
       clearInterval(retry);
       subscription.remove();
     };
-  }, [stalled, recover]);
+  }, []);
 
-  if (!stalled || !visible) return null;
+  if (!visible) return null;
   return (
     <View accessibilityRole="alert" style={styles.overlay}>
       <ActivityIndicator color={colors.accent} size="large" />

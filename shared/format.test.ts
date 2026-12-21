@@ -4,13 +4,16 @@ import {
   formatDateFull,
   formatDateLong,
   formatDateShort,
+  formatDateSpan,
   formatDateTime,
+  formatDayMonth,
   formatDuration,
   formatMinutes,
   formatMonthYear,
   formatPrice,
   formatTime,
   formatTimeRange,
+  formatWeekRange,
   parsePrice,
   priceToInput,
 } from './format';
@@ -32,6 +35,18 @@ describe('date e orari', () => {
     expect(formatDateFull('2027-01-06')).toBe('6 gennaio 2027');
     expect(formatMonthYear('2026-12-21')).toBe('Dicembre 2026');
     expect(formatDateTime(Date.UTC(2026, 6, 1, 7, 15))).toBe('mer 1 lug, 9:15');
+    expect(formatDateTime(Date.UTC(2026, 6, 1, 7, 15), 2026)).toBe('mer 1 lug, 9:15');
+    expect(formatDateTime(Date.UTC(2025, 11, 15, 8, 30), 2026)).toBe('lun 15 dic 2025, 9:30');
+  });
+
+  it('periodi', () => {
+    expect(formatDayMonth('2026-12-21')).toBe('21 dicembre');
+    expect(formatWeekRange('2026-12-21')).toBe('21 – 27 dicembre');
+    expect(formatWeekRange('2026-12-28')).toBe('28 dic – 3 gen');
+    expect(formatDateSpan('2026-12-24', '2026-12-24')).toBe('24 dicembre');
+    expect(formatDateSpan('2026-12-24', '2026-12-27')).toBe('24 – 27 dicembre');
+    expect(formatDateSpan('2026-12-28', '2027-01-03')).toBe('28 dic – 3 gen');
+    expect(formatDateSpan('2026-08-10', '2026-08-23')).toBe('10 – 23 agosto');
   });
 
   it('durate', () => {

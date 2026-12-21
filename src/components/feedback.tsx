@@ -89,12 +89,14 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         transparent
         visible={pending !== null}
         onRequestClose={() => answer(false)}>
-        <Pressable
-          accessibilityLabel="Chiudi"
-          style={styles.backdrop}
-          onPress={() => answer(false)}>
-          {/* Il tocco sulla scheda non deve chiudere la finestra. */}
-          <Pressable accessibilityRole="alert" style={styles.dialog} onPress={() => {}}>
+        <View style={styles.backdrop}>
+          {/* Toccare fuori dalla scheda equivale ad annullare. */}
+          <Pressable
+            accessibilityLabel="Annulla"
+            style={styles.backdropTarget}
+            onPress={() => answer(false)}
+          />
+          <View accessibilityRole="alert" style={styles.dialog}>
             <AppText variant="heading">{pending?.title}</AppText>
             {pending?.message ? <AppText>{pending.message}</AppText> : null}
             <View style={styles.dialogActions}>
@@ -111,8 +113,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                 testID="dialog-cancel"
               />
             </View>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </FeedbackContext.Provider>
   );
@@ -223,6 +225,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: spacing.xl,
   },
+  backdropTarget: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   dialog: {
     width: '100%',
     maxWidth: 400,

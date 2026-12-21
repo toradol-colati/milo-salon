@@ -4,14 +4,19 @@ import { dateKeyOf, type DateKey } from '@shared/time';
 
 export type AgendaView = 'day' | 'week';
 
-type AgendaState = { dateKey: DateKey; view: AgendaView };
+type AgendaState = {
+  dateKey: DateKey;
+  view: AgendaView;
+  /** Vero finché si guarda "oggi": a mezzanotte l'agenda passa da sola al giorno nuovo. */
+  followsToday: boolean;
+};
 
 /**
  * Giorno e vista mostrati dall'agenda. Sta fuori dal componente perché anche
  * altre schermate lo cambiano: salvato un appuntamento per giovedì, l'agenda
  * si apre su giovedì.
  */
-let state: AgendaState = { dateKey: dateKeyOf(Date.now()), view: 'day' };
+let state: AgendaState = { dateKey: dateKeyOf(Date.now()), view: 'day', followsToday: true };
 const listeners = new Set<() => void>();
 
 function setState(next: Partial<AgendaState>) {
@@ -33,7 +38,8 @@ export function useAgendaState(): AgendaState {
 }
 
 export function showAgendaDate(dateKey: DateKey, view?: AgendaView) {
-  setState(view === undefined ? { dateKey } : { dateKey, view });
+  const followsToday = dateKey === dateKeyOf(Date.now());
+  setState(view === undefined ? { dateKey, followsToday } : { dateKey, view, followsToday });
 }
 
 export function setAgendaView(view: AgendaView) {

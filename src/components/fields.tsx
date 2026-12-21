@@ -92,10 +92,19 @@ type ChipProps = {
   selected?: boolean;
   disabled?: boolean;
   onPress: () => void;
+  style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
-export function Chip({ label, detail, selected = false, disabled = false, onPress, testID }: ChipProps) {
+export function Chip({
+  label,
+  detail,
+  selected = false,
+  disabled = false,
+  onPress,
+  style,
+  testID,
+}: ChipProps) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -108,6 +117,7 @@ export function Chip({ label, detail, selected = false, disabled = false, onPres
         selected ? styles.chipSelected : null,
         pressed && !selected ? styles.chipPressed : null,
         disabled ? styles.chipDisabled : null,
+        style,
       ]}>
       <AppText style={[styles.chipLabel, selected ? styles.chipLabelSelected : null]}>{label}</AppText>
       {detail ? (

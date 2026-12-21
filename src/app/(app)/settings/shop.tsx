@@ -1,0 +1,98 @@
+import { useMutation } from 'convex/react';
+import { useState } from 'react';
+
+import { Button } from '@/components/button';
+import { Loading, Notice, useFeedback } from '@/components/feedback';
+import { TextField } from '@/components/fields';
+import { goBack, Screen, ScreenHeader } from '@/components/screen';
+import { AppText } from '@/components/text';
+import { useStaffQuery } from '@/lib/convex';
+import { describeError, type Failure } from '@/lib/errors';
+import type { Settings } from '@/lib/types';
+import { spacing } from '@/theme';
+import { api } from '@convex/_generated/api';
+import { formatPhone } from '@shared/phone';
+
+export default function ShopScreen() {
+  const settings = useStaffQuery(api.settings.get);
+  if (settings === undefined) {
+    return (
+      <Screen header={<ScreenHeader title="Dati del negozio" />} scroll={false}>
+        <Loading />
+      </Screen>
+    );
+  }
+  return <ShopForm initial={settings} />;
+}
+
+function ShopForm({ initial }: { initial: Settings }) {
+  const feedback = useFeedback();
+  const updateSettings = useMutation(api.settings.update);
+  const [shopName, setShopName] = useState(initial.shopName);
+  const [address, setAddress] = useState(initial.address);
+  const [phone, setPhone] = useState(initial.phone ? formatPhone(initial.phone) : '');
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<Failure | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setFailure(null);
+    try {
+      await updateSettings({ shopName, address, phone });
+      feedback.toast('Dati salvati');
+      goBack();
+    } catch (error) {
+      setFailure(describeError(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Screen
+      header={<ScreenHeader title="Dati del negozio" />}
+      contentStyle={{ gap: spacing.lg }}
+      footer={
+        <>
+          {failure ? <Notice tone="danger">{failure.message}</Notice> : null}
+          <Button
+            label="Salva"
+            disabled={shopName.trim() === ''}
+            loading={saving}
+            onPress={() => void save()}
+            testID="shop-save"
+          />
+        </>
+      }>
+      <AppText variant="small">
+        Sono i dati che vedranno i clienti quando potranno prenotare dall’app.
+      </AppText>
+      <TextField
+        label="Nome del negozio"
+        value={shopName}
+        onChangeText={setShopName}
+        autoCapitalize="words"
+        maxLength={60}
+        testID="shop-name"
+      />
+      <TextField
+        label="Indirizzo"
+        hint="Via, numero e città."
+        value={address}
+        onChangeText={setAddress}
+        autoCapitalize="words"
+        maxLength={200}
+        testID="shop-address"
+      />
+      <TextField
+        label="Telefono"
+        hint="Il numero che i clienti possono chiamare."
+        value={phone}
+        onChangeText={setPhone}
+        inputMode="tel"
+        keyboardType="phone-pad"
+        testID="shop-phone"
+      />
+    </Screen>
+  );
+}

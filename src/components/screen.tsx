@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -37,6 +39,8 @@ export function ScreenHeader({ title, subtitle, leading = 'back', right }: Heade
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+      {/* Su iPhone i moduli si aprono come foglio sopra uno sfondo scuro: lì l'orologio deve essere chiaro. */}
+      {leading === 'close' && Platform.OS === 'ios' ? <StatusBar style="light" /> : null}
       <View style={styles.headerInner}>
         {leading === 'none' ? null : (
           <IconButton

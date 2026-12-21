@@ -84,12 +84,12 @@ function RootNavigator({ onReconnect }: { onReconnect: () => void }) {
   // Una volta mostrata, la navigazione non si smonta più: un ricaricamento
   // della sessione non deve far perdere la schermata in cui ci si trova.
   const [ready, setReady] = useState(false);
+  if (!isLoading && !ready) {
+    setReady(true);
+  }
   useEffect(() => {
-    if (!isLoading && !ready) {
-      setReady(true);
-      SplashScreen.hide();
-    }
-  }, [isLoading, ready]);
+    if (ready) SplashScreen.hide();
+  }, [ready]);
 
   if (!ready) {
     return <Loading />;

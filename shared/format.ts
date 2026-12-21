@@ -2,7 +2,7 @@
  * Testi in italiano per date, orari, durate e prezzi.
  * Niente `Intl`: vedi il commento in `time.ts`.
  */
-import { parseDateKey, toShopTime, weekdayOf, type DateKey } from './time';
+import { addDays, parseDateKey, toShopTime, weekdayOf, type DateKey } from './time';
 
 export const WEEKDAYS = [
   'lunedì',
@@ -79,6 +79,33 @@ export function formatDateShort(dateKey: DateKey): string {
   return `${WEEKDAYS_SHORT[weekdayOf(dateKey)]} ${day} ${MONTHS_SHORT[month - 1]}`;
 }
 
+/** "14 dicembre" */
+export function formatDayMonth(dateKey: DateKey): string {
+  const { month, day } = parseDateKey(dateKey);
+  return `${day} ${MONTHS[month - 1]}`;
+}
+
+/** Da lunedì a domenica: "14 – 20 dicembre", oppure "28 dic – 3 gen" a cavallo di due mesi. */
+export function formatWeekRange(weekStart: DateKey): string {
+  const first = parseDateKey(weekStart);
+  const last = parseDateKey(addDays(weekStart, 6));
+  if (first.month === last.month) {
+    return `${first.day} – ${last.day} ${MONTHS[first.month - 1]}`;
+  }
+  return `${first.day} ${MONTHS_SHORT[first.month - 1]} – ${last.day} ${MONTHS_SHORT[last.month - 1]}`;
+}
+
+/** Periodo tra due giorni compresi: "24 dicembre", "24 – 27 dicembre", "28 dic – 3 gen". */
+export function formatDateSpan(from: DateKey, to: DateKey): string {
+  if (from === to) return formatDayMonth(from);
+  const first = parseDateKey(from);
+  const last = parseDateKey(to);
+  if (first.month === last.month && first.year === last.year) {
+    return `${first.day} – ${last.day} ${MONTHS[first.month - 1]}`;
+  }
+  return `${first.day} ${MONTHS_SHORT[first.month - 1]} – ${last.day} ${MONTHS_SHORT[last.month - 1]}`;
+}
+
 /** "14 dicembre 2026" */
 export function formatDateFull(dateKey: DateKey): string {
   const { year, month, day } = parseDateKey(dateKey);
@@ -91,10 +118,14 @@ export function formatMonthYear(dateKey: DateKey): string {
   return `${capitalize(MONTHS[month - 1])} ${year}`;
 }
 
-/** Istante UTC → "lun 14 dic, 9:30" */
-export function formatDateTime(utcMs: number): string {
+/**
+ * Istante UTC → "lun 14 dic, 9:30". Se si indica l'anno in corso, le date di
+ * un altro anno lo mostrano: "lun 14 dic 2025, 9:30".
+ */
+export function formatDateTime(utcMs: number, currentYear?: number): string {
   const shopTime = toShopTime(utcMs);
-  return `${formatDateShort(shopTime.dateKey)}, ${formatMinutes(shopTime.minutes)}`;
+  const year = currentYear !== undefined && shopTime.year !== currentYear ? ` ${shopTime.year}` : '';
+  return `${formatDateShort(shopTime.dateKey)}${year}, ${formatMinutes(shopTime.minutes)}`;
 }
 
 /** 45 → "45 min", 90 → "1 h 30 min" */
