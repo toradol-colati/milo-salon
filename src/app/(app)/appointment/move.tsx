@@ -135,6 +135,7 @@ export default function MoveAppointmentScreen() {
 
       <Section title={`Orari liberi · ${formatDateLong(dateKey).toLowerCase()}`}>
         <SlotPicker
+          key={dateKey}
           dateKey={dateKey}
           durationMinutes={duration / MINUTE_MS}
           value={start}

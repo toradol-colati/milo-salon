@@ -212,6 +212,7 @@ export default function NewAppointmentScreen() {
         {service !== undefined ? (
           <View>
             <SlotPicker
+              key={dateKey}
               dateKey={dateKey}
               durationMinutes={service.durationMinutes}
               value={start}

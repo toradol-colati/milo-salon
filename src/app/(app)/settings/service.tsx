@@ -7,7 +7,7 @@ import { Button, IconButton } from '@/components/button';
 import { Card } from '@/components/card';
 import { EmptyState, Loading, Notice, useFeedback } from '@/components/feedback';
 import { Chip, ChipGroup, SwitchRow, TextField } from '@/components/fields';
-import { ChevronDownIcon, ChevronUpIcon, ScissorsIcon } from '@/components/icons';
+import { MinusIcon, PlusIcon, ScissorsIcon } from '@/components/icons';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { useStaffQuery } from '@/lib/convex';
@@ -117,7 +117,7 @@ function ServiceForm({ title, service }: { title: string; service: Service | und
       <Section title="Durata">
         <Card style={styles.durationCard}>
           <IconButton
-            icon={ChevronDownIcon}
+            icon={MinusIcon}
             label="Cinque minuti in meno"
             background={colors.background}
             disabled={duration <= 5}
@@ -127,7 +127,7 @@ function ServiceForm({ title, service }: { title: string; service: Service | und
             {formatDuration(duration)}
           </AppText>
           <IconButton
-            icon={ChevronUpIcon}
+            icon={PlusIcon}
             label="Cinque minuti in più"
             background={colors.background}
             disabled={duration >= MAX_APPOINTMENT_MINUTES}

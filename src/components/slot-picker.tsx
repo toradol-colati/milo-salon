@@ -129,7 +129,14 @@ export function SlotPicker({
           label="Scegli un altro orario"
           variant="ghost"
           size="compact"
-          onPress={() => setCustomOpen(true)}
+          onPress={() => {
+            setCustomOpen(true);
+            // L'orario mostrato nel campo è già quello scelto: si parte dall'apertura del giorno.
+            if (value === null) {
+              const opening = settings.weeklyHours[weekdayOf(dateKey)]?.[0]?.start ?? 9 * 60;
+              onChange(fromShopTime(dateKey, opening));
+            }
+          }}
           style={styles.customButton}
         />
       )}

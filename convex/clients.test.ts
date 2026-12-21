@@ -93,6 +93,22 @@ describe('clients', () => {
     expect(await search('999')).toEqual([]);
   });
 
+  it('cerca un numero anche dalle ultime cifre', async () => {
+    const shop = await setupShop();
+    await shop.milo.mutation(api.clients.create, { name: 'Paolo Villa', phone: '347 111 2288' });
+    await shop.milo.mutation(api.clients.create, { name: 'Jean Dupont', phone: '+33 6 12 34 56 78' });
+    const search = async (text: string) =>
+      (await shop.milo.query(api.clients.list, { search: text })).map((c) => c.name);
+    expect(await search('2288')).toEqual(['Paolo Villa']);
+    expect(await search('112288')).toEqual(['Paolo Villa']);
+    expect(await search('22 88')).toEqual(['Paolo Villa']);
+    expect(await search('0001')).toEqual(['Luca Rossi']);
+    // Anche i numeri esteri, con o senza prefisso.
+    expect(await search('5678')).toEqual(['Jean Dupont']);
+    expect(await search('+33 6 12')).toEqual(['Jean Dupont']);
+    expect(await search('8822')).toEqual([]);
+  });
+
   it('la ricerca segue le modifiche alla scheda', async () => {
     const shop = await setupShop();
     await shop.milo.mutation(api.clients.update, {

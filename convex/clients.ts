@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 
+import { CLIENT_LIST_LIMIT } from '../shared/defaults';
 import { isValidPhone, normalizePhone } from '../shared/phone';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
@@ -13,13 +14,26 @@ function fold(text: string): string {
     .toLowerCase();
 }
 
-function buildSearchText(name: string, phone: string): string {
+/** Quante cifre bastano per trovare un numero cercandolo dalla fine. */
+const MIN_PHONE_SEARCH_DIGITS = 3;
+
+/**
+ * Il testo su cui si cerca: il nome senza accenti, poi il numero di telefono.
+ * La ricerca di Convex trova le parole dal loro inizio; per trovare un numero
+ * anche scrivendone solo le ultime cifre si aggiungono le sue "code":
+ * 3331234567, 331234567, 31234567… fino alle ultime tre cifre.
+ */
+export function buildSearchText(name: string, phone: string): string {
   const parts = [fold(name)];
   if (phone !== '') {
-    parts.push(phone.slice(1));
-    if (phone.startsWith('+39')) parts.push(phone.slice(3));
+    const international = phone.slice(1);
+    const national = phone.startsWith('+39') ? phone.slice(3) : international;
+    parts.push(international);
+    for (let from = 0; from + MIN_PHONE_SEARCH_DIGITS <= national.length; from++) {
+      parts.push(national.slice(from));
+    }
   }
-  return parts.join(' ');
+  return [...new Set(parts)].join(' ');
 }
 
 type ClientInput = { name: string; phone?: string; email?: string; notes?: string };
@@ -77,7 +91,7 @@ export const list = staffQuery({
   handler: async (ctx, args) => {
     let text = fold(args.search.trim());
     if (text === '') {
-      return await ctx.db.query('clients').withIndex('by_searchText').take(200);
+      return await ctx.db.query('clients').withIndex('by_searchText').take(CLIENT_LIST_LIMIT);
     }
     // Un numero scritto con gli spazi ("333 12") va cercato come una parola sola.
     if (/^[\d\s+]+$/.test(text)) {

@@ -89,4 +89,32 @@ describe('setup', () => {
     await expect(t.mutation(internal.setup.seedDemo, {})).rejects.toThrow(/già dei clienti/);
     expect(await t.run(async (ctx) => await ctx.db.query('appointments').collect())).toEqual([]);
   });
+
+  it('reindexClients rende trovabili le schede salvate col vecchio testo di ricerca', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.setup.grantStaff, { userId: 'user-1', name: 'Milo' });
+    const milo = t.withIdentity({ subject: 'user-1' });
+    await t.run(async (ctx) => {
+      // Come veniva salvata una scheda prima che si potesse cercare dalle ultime cifre.
+      await ctx.db.insert('clients', {
+        name: 'Luca Rossi',
+        phone: '+393330000001',
+        noShowCount: 0,
+        searchText: 'luca rossi 393330000001 3330000001',
+      });
+    });
+    const search = async (text: string) =>
+      (await milo.query(api.clients.list, { search: text })).map((client) => client.name);
+    expect(await search('0001')).toEqual([]);
+
+    expect(await t.mutation(internal.setup.reindexClients, {})).toBe(
+      'Rubrica aggiornata: 1 scheda cambiata.',
+    );
+    expect(await search('0001')).toEqual(['Luca Rossi']);
+    expect(await search('luca')).toEqual(['Luca Rossi']);
+    // Rilanciarla non cambia più nulla.
+    expect(await t.mutation(internal.setup.reindexClients, {})).toBe(
+      'Rubrica aggiornata: 0 schede cambiate.',
+    );
+  });
 });

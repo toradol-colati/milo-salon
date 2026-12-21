@@ -14,6 +14,7 @@ import { useStaffQuery } from '@/lib/convex';
 import { useDebounced } from '@/lib/hooks';
 import { colors, MAX_CONTENT_WIDTH, radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
+import { CLIENT_LIST_LIMIT } from '@shared/defaults';
 import { formatPhone } from '@shared/phone';
 
 export default function ClientsScreen() {
@@ -63,6 +64,13 @@ export default function ClientsScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           ItemSeparatorComponent={Separator}
+          ListFooterComponent={
+            search === '' && clients.length >= CLIENT_LIST_LIMIT ? (
+              <AppText variant="small" style={styles.footer}>
+                {`Sono mostrati i primi ${CLIENT_LIST_LIMIT} clienti in ordine alfabetico. Per trovare gli altri usa la ricerca.`}
+              </AppText>
+            ) : undefined
+          }
           ListEmptyComponent={
             search === '' ? (
               <EmptyState
@@ -134,4 +142,5 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
   },
+  footer: { textAlign: 'center', paddingTop: spacing.lg },
 });

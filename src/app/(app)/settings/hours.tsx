@@ -35,6 +35,17 @@ function dayProblem(bands: OpeningBand[]): string | null {
   return validateWeeklyHours([sortBands(bands), ...CLOSED_WEEK.slice(1)]);
 }
 
+function sameHours(a: WeeklyHours, b: WeeklyHours): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (bands, day) =>
+        bands.length === b[day].length &&
+        bands.every((band, index) => band.start === b[day][index].start && band.end === b[day][index].end),
+    )
+  );
+}
+
 function describeDay(bands: OpeningBand[]): string {
   if (bands.length === 0) return 'Chiuso';
   return sortBands(bands)
@@ -67,7 +78,7 @@ function HoursForm({ initial, slotStepMinutes }: { initial: WeeklyHours; slotSte
   const minuteStep = slotStepMinutes % 15 === 0 ? 15 : 5;
   const normalized = hours.map(sortBands);
   const firstInvalidDay = hours.findIndex((bands) => dayProblem(bands) !== null);
-  const changed = JSON.stringify(normalized) !== JSON.stringify(initial);
+  const changed = !sameHours(normalized, initial);
 
   function setDay(day: number, bands: OpeningBand[]) {
     setHours(hours.map((current, index) => (index === day ? bands : current)));

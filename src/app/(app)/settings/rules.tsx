@@ -149,7 +149,7 @@ function RulesForm({ initial }: { initial: Settings }) {
 
       <Choice
         title="Anticipo minimo"
-        explanation="Quanto prima, al più tardi, un cliente può prenotare un orario."
+        explanation="Un orario si può prenotare solo con almeno questo anticipo."
         options={ADVANCE_OPTIONS}
         value={rules.minAdvanceMinutes}
         format={(option) => (option === 0 ? 'Nessuno' : formatDuration(option))}
@@ -158,7 +158,7 @@ function RulesForm({ initial }: { initial: Settings }) {
       />
       <Choice
         title="Preavviso per disdire"
-        explanation="Fino a quanto prima dell’appuntamento il cliente può disdire da solo."
+        explanation="Il cliente può disdire da solo fino a questo tempo prima dell’appuntamento. Dopo deve chiamarti."
         options={NOTICE_OPTIONS}
         value={rules.cancellationNoticeMinutes}
         format={(option) => (option === 0 ? 'Nessuno' : formatDuration(option))}
@@ -167,7 +167,7 @@ function RulesForm({ initial }: { initial: Settings }) {
       />
       <Choice
         title="Prenotabile fino a"
-        explanation="Quanto avanti nel calendario i clienti possono prenotare."
+        explanation="Fin dove arriva il calendario che vedono i clienti."
         options={HORIZON_OPTIONS}
         value={rules.bookingHorizonDays}
         format={(option) => `${option} giorni`}
@@ -176,7 +176,7 @@ function RulesForm({ initial }: { initial: Settings }) {
       />
       <Choice
         title="Prenotazioni per cliente"
-        explanation="Quanti appuntamenti futuri può avere nello stesso momento un cliente."
+        explanation="Quanti appuntamenti futuri può avere un cliente allo stesso tempo."
         options={MAX_BOOKINGS_OPTIONS}
         value={rules.maxFutureBookingsPerClient}
         format={String}

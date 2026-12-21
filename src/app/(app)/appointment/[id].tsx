@@ -68,7 +68,7 @@ export default function AppointmentScreen() {
   }
 
   const { client, service, status } = appointment;
-  const when = `${formatDateLong(dateKeyOf(appointment.start)).toLowerCase()} alle ${formatTimeRange(appointment.start, appointment.end)}`;
+  const when = `${formatDateLong(dateKeyOf(appointment.start)).toLowerCase()}, ${formatTimeRange(appointment.start, appointment.end)}`;
   const started = now >= appointment.start;
   const notes = notesDraft ?? appointment.notes ?? '';
   const notesChanged = notesDraft !== null && notesDraft.trim() !== (appointment.notes ?? '');

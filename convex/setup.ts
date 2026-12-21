@@ -6,6 +6,7 @@
  *   npx convex run setup:createAdmin '{"email":"…","password":"…","name":"Milo"}'
  *   npx convex run setup:setPassword '{"email":"…","password":"…"}'
  *   npx convex run setup:seedDemo
+ *   npx convex run setup:reindexClients
  */
 import { betterAuth } from 'better-auth/minimal';
 import { v } from 'convex/values';
@@ -15,7 +16,7 @@ import { addDays, dateKeyOf, fromShopTime, MINUTE_MS, startOfWeek, weekdayOf } f
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
 import { createAuthOptions, MIN_PASSWORD_LENGTH } from './auth';
-import { findOrCreateClient } from './clients';
+import { buildSearchText, findOrCreateClient } from './clients';
 
 async function ensureDefaults(ctx: MutationCtx) {
   if ((await ctx.db.query('settings').first()) === null) {
@@ -170,5 +171,26 @@ export const seedDemo = internalMutation({
       }
     }
     return `Creati ${clientIds.length} clienti e ${created} appuntamenti di esempio.`;
+  },
+});
+
+/**
+ * Ricalcola il testo di ricerca di tutti i clienti. Serve solo quando cambia
+ * il modo in cui la rubrica cerca: le schede salvate prima vanno aggiornate.
+ * Si può rilanciare senza danni. Lavora in una volta sola, quindi va bene
+ * fino a qualche migliaio di clienti.
+ */
+export const reindexClients = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let updated = 0;
+    for await (const client of ctx.db.query('clients')) {
+      const searchText = buildSearchText(client.name, client.phone);
+      if (searchText !== client.searchText) {
+        await ctx.db.patch('clients', client._id, { searchText });
+        updated += 1;
+      }
+    }
+    return `Rubrica aggiornata: ${updated} ${updated === 1 ? 'scheda cambiata' : 'schede cambiate'}.`;
   },
 });

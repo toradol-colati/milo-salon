@@ -17,6 +17,7 @@ export { default as EyeIcon } from 'lucide-react-native/icons/eye';
 export { default as EyeOffIcon } from 'lucide-react-native/icons/eye-off';
 export { default as InfoIcon } from 'lucide-react-native/icons/info';
 export { default as LogOutIcon } from 'lucide-react-native/icons/log-out';
+export { default as MinusIcon } from 'lucide-react-native/icons/minus';
 export { default as PencilIcon } from 'lucide-react-native/icons/pencil';
 export { default as PhoneIcon } from 'lucide-react-native/icons/phone';
 export { default as PlusIcon } from 'lucide-react-native/icons/plus';
