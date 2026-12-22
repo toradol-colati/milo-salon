@@ -29,9 +29,11 @@ Per i dettagli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATABASE.md]
 
 Servono Node.js 22.13 o più recente e un account [Convex](https://www.convex.dev) (il piano gratuito basta).
 
-### 1. Dipendenze
+### 1. Codice e dipendenze
 
 ```bash
+git clone https://github.com/toradol-colati/milo-salon.git
+cd milo-salon
 npm install
 ```
 
