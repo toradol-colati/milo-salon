@@ -40,6 +40,21 @@ Docs: https://docs.expo.dev/eas/index.md
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
 
+## Questo progetto: Milo Salon
+
+L'agenda di un barbiere. Leggi `README.md` e `docs/` prima di cambiare qualcosa: `ARCHITECTURE.md` (com'è fatta), `DATABASE.md` (dati), `SECURITY.md` (permessi e limiti), `DECISIONI.md` (perché certe scelte).
+
+- **Lingua**: nomi nel codice in inglese; testi dell'interfaccia, commenti, documentazione e messaggi di commit in italiano. Niente emoji nell'interfaccia.
+- **Permessi**: ogni funzione pubblica in `convex/` si definisce con `staffQuery` o `staffMutation` (`convex/lib/access.ts`) e va aggiunta all'elenco di `convex/access.test.ts`, altrimenti quel test fallisce. Le funzioni di servizio stanno in `convex/setup.ts` e sono `internal`.
+- **Tempo**: istanti in millisecondi UTC; conversioni solo con `shared/time.ts`. Non usare `Intl` né `Date` in ora locale per orari e date del negozio.
+- **Regole comuni**: ciò che serve sia all'app sia al server va in `shared/`, senza dipendenze da React Native o da Convex, con i suoi test.
+- **Errori previsti**: il server li lancia con `appError(codice, messaggio in italiano)`; l'app li mostra con `describeError`.
+- **Schermate**: intestazioni con `ScreenHeader` (o `ScreenTop` se l'intestazione è su misura), colori e misure da `src/theme`, icone da `src/components/icons.ts`. I moduli sono `fullScreenModal`; dentro un modulo le conferme si mostrano nella schermata, non con finestre sopra.
+- **Dati segnaposto**: servizi, prezzi e orari di partenza in `shared/defaults.ts` non sono quelli veri di Milo. Devono restare modificabili dalle Impostazioni.
+- **Prima di dire finito**: `npm test`, `npm run typecheck`, `npm run lint`. Se hai toccato dipendenze o `metro.config.js`, anche `npx expo export --platform ios --platform android`: verifica che Hermes compili il pacchetto.
+- **`metro.config.js`** esclude dai telefoni un modulo di `@convex-dev/better-auth` che serve solo al browser. Non toglierlo senza rifare la verifica qui sopra.
+- Non creare pull request se non viene chiesto.
+
 <!-- BEGIN:convex-agent-rules -->
 
 ## This is NOT the Convex you know

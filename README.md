@@ -1,56 +1,113 @@
-# Welcome to your Expo app 👋
+# Milo Salon
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+L'agenda del negozio di Milo: appuntamenti, clienti, chiusure e ferie. Una sola app per iPhone, Android e browser, con i dati aggiornati in tempo reale.
 
-## Get started
+Questa è la **versione di prova (v0)**: la usa solo Milo. La prenotazione da parte dei clienti (v1) si aggiunge sopra questa base; il piano completo è nel PRD del progetto.
 
-1. Install dependencies
+## Cosa fa
 
-   ```bash
-   npm install
-   ```
+- **Agenda** del giorno e della settimana, aggiornata in tempo reale. Si tocca un orario per inserire un appuntamento, si tiene premuto per bloccarlo.
+- **Appuntamenti**: inserimento rapido (cliente dalla rubrica o nuovo, servizio, orario), spostamento, disdetta, nota, «fatto» e «non si è presentato» con contatore delle assenze sul cliente.
+- **Clienti**: rubrica con ricerca per nome o telefono, scheda con storico e note, chiamata con un tocco.
+- **Chiusure**: blocchi di qualche ora o ferie di più giorni, con motivo. Prima di salvare mostra gli appuntamenti coinvolti e chiede se disdirli.
+- **Impostazioni**: servizi con durata e prezzo, orari di apertura, regole dell'agenda, dati del negozio.
 
-2. Start the app
+Servizi, durate, prezzi e orari con cui l'app parte sono **segnaposto**: si cambiano tutti dalle Impostazioni, senza toccare il codice.
 
-   ```bash
-   npx expo start
-   ```
+## Com'è fatta
 
-In the output, you'll find options to open the app in a
+| Parte | Tecnologia | Cartella |
+| --- | --- | --- |
+| App (iPhone, Android, web) | Expo SDK 58, React Native, Expo Router | `src/` |
+| Server e database | Convex | `convex/` |
+| Accesso | Better Auth dentro Convex | `convex/auth.ts`, `src/lib/auth-client.ts` |
+| Regole su orari e fuso | TypeScript puro, usato da app e server | `shared/` |
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Per i dettagli: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATABASE.md](docs/DATABASE.md), [docs/SECURITY.md](docs/SECURITY.md). Le scelte prese rispetto al piano sono in [docs/DECISIONI.md](docs/DECISIONI.md).
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Farla partire
 
-## Get a fresh project
+Servono Node.js 22.13 o più recente e un account [Convex](https://www.convex.dev) (il piano gratuito basta).
 
-When you're ready, run:
+### 1. Dipendenze
 
 ```bash
-npm run reset-project
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+### 2. Server
 
-### Other setup steps
+```bash
+npx convex dev
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+La prima volta chiede di accedere a Convex e di creare il progetto, poi scrive in `.env.local` l'indirizzo del server (`EXPO_PUBLIC_CONVEX_URL`). Va lasciato aperto: a ogni modifica in `convex/` aggiorna il server.
 
-## Learn more
+> **Prima di creare il progetto** conviene scegliere la regione europea come predefinita nelle impostazioni del team su Convex: i dati dei clienti restano in Europa, e la regione di un progetto non si può cambiare dopo. Dettagli in [docs/SECURITY.md](docs/SECURITY.md#privacy-gdpr).
 
-To learn more about developing your project with Expo, look at the following resources:
+Al primo avvio segnala che manca `BETTER_AUTH_SECRET`: è previsto. In un altro terminale:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+# Chiave con cui vengono firmate le sessioni. Obbligatoria.
+npx convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 
-## Join the community
+# Indirizzo da cui si apre la versione web. Serve solo per usarla dal browser.
+npx convex env set SITE_URL http://localhost:8081
 
-Join our community of developers creating universal apps.
+# Solo in sviluppo: permette l'accesso da Expo Go sul telefono.
+npx convex env set ALLOW_EXPO_GO true
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Se `npx convex dev` si era fermato, va rilanciato.
+
+### 3. Account di Milo
+
+Dall'app non ci si può registrare: gli account di chi lavora in negozio si creano da terminale. La password deve avere almeno 10 caratteri.
+
+```bash
+npx convex run setup:createAdmin '{"email":"milo@example.com","password":"una-password-lunga","name":"Milo"}'
+```
+
+Per provare l'app con un'agenda già piena (clienti e appuntamenti inventati, solo su un database senza clienti):
+
+```bash
+npx convex run setup:seedDemo
+```
+
+### 4. App
+
+```bash
+npx expo start
+```
+
+- **Browser**: premere `w`. Si apre su `http://localhost:8081`.
+- **Telefono**: installare Expo Go e inquadrare il codice QR. Telefono e computer devono essere sulla stessa rete Wi‑Fi.
+
+## Comandi utili
+
+| Comando | A cosa serve |
+| --- | --- |
+| `npm test` | Test automatici di server e regole (vitest) |
+| `npm run typecheck` | Controllo dei tipi |
+| `npm run lint` | Controllo dello stile |
+| `npx expo export --platform ios --platform android` | Verifica che l'app per i telefoni si compili |
+| `npx convex run setup:setPassword '{"email":"…","password":"…"}'` | Cambia la password di un account e chiude le sue sessioni |
+| `npx convex run setup:reindexClients` | Ricalcola la ricerca della rubrica (serve solo se cambia il modo di cercare) |
+
+Lint e controllo dei tipi vanno lanciati prima di considerare finita una modifica.
+
+## Stato delle prove
+
+- **Server e regole**: 122 test automatici (orari, fuso e ora legale, sovrapposizioni, permessi, rubrica, chiusure).
+- **Browser**: tutte le schermate provate con Chrome, sia in sviluppo sia sulla versione compilata, comprese rete che cade e torna, uscita e ricarica della pagina.
+- **iPhone e Android**: il pacchetto si compila per entrambi, ma l'app **non è ancora stata provata su un telefono vero**. È il primo controllo da fare con Expo Go; cosa guardare è in [docs/DECISIONI.md](docs/DECISIONI.md#da-verificare-sul-telefono).
+
+## Verso la pubblicazione
+
+Non ancora fatto, in ordine:
+
+1. Chiedere a Milo i dati veri (servizi, durate, prezzi, orari, indirizzo) e inserirli dalle Impostazioni.
+2. Scegliere nome e icona definitivi, e gli identificativi dell'app (`ios.bundleIdentifier`, `android.package` in `app.json`): dipendono dagli account Apple e Google, che conviene intestare a Milo.
+3. Server di produzione: `npx convex deploy`, con le sue variabili (`BETTER_AUTH_SECRET` diversa da quella di sviluppo, `SITE_URL` con l'indirizzo vero, **senza** `ALLOW_EXPO_GO`).
+4. App per i telefoni con EAS (`npx eas-cli@latest build`); versione web con `npx expo export --platform web`, che produce in `dist/` un sito statico da pubblicare su un hosting qualsiasi.
+5. Prima del lancio: revisione di sicurezza (`/security-review`) e la lista in [docs/SECURITY.md](docs/SECURITY.md#prima-del-lancio).
