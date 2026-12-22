@@ -23,6 +23,9 @@ export const TUESDAY = '2026-12-22';
 export const SUNDAY = '2026-12-27';
 export const SUMMER_MONDAY = '2026-07-06';
 
+/** La prima pagina di un elenco a pagine, abbastanza grande da contenere tutto nei test. */
+export const FIRST_PAGE = { numItems: 100, cursor: null };
+
 export function at(dateKey: string, hours: number, minutes = 0): number {
   return fromShopTime(dateKey, hours * 60 + minutes);
 }

@@ -29,7 +29,7 @@ const VISIBLE_RESULTS = 6;
 export function ClientPicker({ value, onChange }: Props) {
   const [text, setText] = useState('');
   const search = useDebounced(text.trim(), 200);
-  const results = useStaffQuery(api.clients.list, value === null ? { search } : 'skip');
+  const results = useStaffQuery(api.clients.suggest, value === null ? { search } : 'skip');
 
   if (value?.kind === 'existing') {
     return (

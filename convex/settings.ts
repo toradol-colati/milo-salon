@@ -6,6 +6,7 @@ import { validateWeeklyHours } from '../shared/slots';
 import type { Doc } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { appError, staffMutation, staffQuery } from './lib/access';
+import { recordAudit } from './lib/audit';
 import { openingBand } from './schema';
 
 export type Settings = Omit<Doc<'settings'>, '_id' | '_creationTime'>;
@@ -22,6 +23,19 @@ export const get = staffQuery({
   args: {},
   handler: async (ctx) => await loadSettings(ctx),
 });
+
+/** Come si chiama ogni impostazione nel registro delle attività. */
+const SETTING_LABELS: Record<keyof Settings, string> = {
+  shopName: 'nome del negozio',
+  address: 'indirizzo',
+  phone: 'telefono',
+  weeklyHours: 'orari di apertura',
+  slotStepMinutes: 'passo degli orari',
+  minAdvanceMinutes: 'anticipo minimo',
+  cancellationNoticeMinutes: 'preavviso per disdire',
+  bookingHorizonDays: 'giorni prenotabili',
+  maxFutureBookingsPerClient: 'prenotazioni per cliente',
+};
 
 function assertWholeNumberInRange(value: number, min: number, max: number, label: string) {
   if (!Number.isInteger(value) || value < min || value > max) {
@@ -96,10 +110,19 @@ export const update = staffMutation({
     }
 
     const saved = await ctx.db.query('settings').first();
+    const before: Settings = saved ?? DEFAULT_SETTINGS;
+    const changed = (Object.keys(changes) as (keyof Settings)[]).filter(
+      (key) => JSON.stringify(changes[key]) !== JSON.stringify(before[key]),
+    );
     if (saved === null) {
       await ctx.db.insert('settings', { ...DEFAULT_SETTINGS, ...changes });
-    } else {
+    } else if (changed.length > 0) {
       await ctx.db.patch('settings', saved._id, changes);
+    }
+    if (changed.length > 0) {
+      await recordAudit(ctx, ctx.staff.name, 'settings.update', {
+        details: { fields: changed.map((key) => SETTING_LABELS[key]).join(', ') },
+      });
     }
     return null;
   },

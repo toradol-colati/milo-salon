@@ -1,4 +1,11 @@
-import { ConvexReactClient, useConvexAuth, useQuery } from 'convex/react';
+import {
+  ConvexReactClient,
+  useConvexAuth,
+  usePaginatedQuery,
+  useQuery,
+  type PaginatedQueryArgs,
+  type PaginatedQueryReference,
+} from 'convex/react';
 import type { FunctionReference, FunctionReturnType, OptionalRestArgs } from 'convex/server';
 
 import { convexUrl } from './config';
@@ -48,4 +55,17 @@ export function useStaffQuery<Query extends FunctionReference<'query'>>(
   const { isAuthenticated } = useConvexAuth();
   const queryArgs = args[0] === 'skip' || !isAuthenticated ? 'skip' : (args[0] ?? {});
   return useQuery(query, queryArgs as never);
+}
+
+/**
+ * Un elenco che arriva a pagine (rubrica, registro): `results` cresce chiamando
+ * `loadMore`. Come `useStaffQuery`, resta in attesa quando non c'è una sessione.
+ */
+export function useStaffPaginatedQuery<Query extends PaginatedQueryReference>(
+  query: Query,
+  args: PaginatedQueryArgs<Query> | 'skip',
+  pageSize: number,
+) {
+  const { isAuthenticated } = useConvexAuth();
+  return usePaginatedQuery(query, isAuthenticated ? args : 'skip', { initialNumItems: pageSize });
 }

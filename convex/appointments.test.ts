@@ -17,6 +17,10 @@ async function dayAgenda(shop: Shop, dateKey: string) {
   return await shop.milo.query(api.agenda.range, { from: at(dateKey, 0), to: at(dateKey, 24) });
 }
 
+async function clientCount(shop: Shop) {
+  return await shop.t.run(async (ctx) => (await ctx.db.query('clients').collect()).length);
+}
+
 function book(shop: Shop, start: number, extra: Record<string, unknown> = {}) {
   return shop.milo.mutation(api.appointments.create, {
     clientId: shop.clients.luca,
@@ -37,16 +41,22 @@ describe('appointments.create', () => {
         start: at(MONDAY, 9),
         end: at(MONDAY, 9, 30),
         status: 'confirmed',
-        source: 'staff',
-        notes: 'sfumatura alta',
-        clientId: shop.clients.luca,
         clientName: 'Luca Rossi',
-        clientPhone: '+393330000001',
         clientNoShowCount: 0,
-        serviceId: shop.services.cut,
         serviceName: 'Taglio',
       },
     ]);
+    // Nota e telefono arrivano solo aprendo l'appuntamento.
+    expect(await shop.milo.query(api.appointments.get, { id })).toEqual({
+      _id: id,
+      start: at(MONDAY, 9),
+      end: at(MONDAY, 9, 30),
+      status: 'confirmed',
+      notes: 'sfumatura alta',
+      serviceId: shop.services.cut,
+      client: { _id: shop.clients.luca, name: 'Luca Rossi', phone: '+393330000001', noShowCount: 0 },
+      service: { _id: shop.services.cut, name: 'Taglio' },
+    });
   });
 
   it('la durata viene dal servizio', async () => {
@@ -178,7 +188,7 @@ describe('appointments.create', () => {
       start: at(MONDAY, 10),
     });
     const reused = await shop.milo.query(api.appointments.get, { id: second });
-    expect(reused?.clientId).toBe(shop.clients.luca);
+    expect(reused?.client._id).toBe(shop.clients.luca);
     expect(reused?.client.name).toBe('Luca Rossi');
 
     // Senza telefono si crea sempre una scheda nuova.
@@ -187,7 +197,7 @@ describe('appointments.create', () => {
       serviceId: shop.services.cut,
       start: at(MONDAY, 11),
     });
-    expect(await shop.milo.query(api.clients.list, { search: '' })).toHaveLength(4);
+    expect(await clientCount(shop)).toBe(4);
   });
 
   it('se l’orario non è libero non resta nessun cliente creato a metà', async () => {
@@ -201,7 +211,7 @@ describe('appointments.create', () => {
       }),
       'OVERLAP',
     );
-    expect(await shop.milo.query(api.clients.list, { search: '' })).toHaveLength(2);
+    expect(await clientCount(shop)).toBe(2);
   });
 
   it('rifiuta richieste incomplete o senza senso', async () => {

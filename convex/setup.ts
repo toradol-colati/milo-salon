@@ -5,6 +5,7 @@
  *
  *   npx convex run setup:createAdmin '{"email":"…","password":"…","name":"Milo"}'
  *   npx convex run setup:setPassword '{"email":"…","password":"…"}'
+ *   npx convex run setup:resetTwoFactor '{"email":"…"}'
  *   npx convex run setup:seedDemo
  *   npx convex run setup:reindexClients
  */
@@ -15,8 +16,9 @@ import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from '../shared/defaults';
 import { addDays, dateKeyOf, fromShopTime, MINUTE_MS, startOfWeek, weekdayOf } from '../shared/time';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
-import { createAuthOptions, MIN_PASSWORD_LENGTH } from './auth';
+import { createAuthOptions } from './auth';
 import { buildSearchText, findOrCreateClient } from './clients';
+import { passwordProblem } from './lib/passwords';
 
 async function ensureDefaults(ctx: MutationCtx) {
   if ((await ctx.db.query('settings').first()) === null) {
@@ -52,9 +54,11 @@ export const grantStaff = internalMutation({
   },
 });
 
-function assertPassword(password: string) {
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    throw new Error(`La password deve avere almeno ${MIN_PASSWORD_LENGTH} caratteri.`);
+/** Lunghezza, password di esempio delle istruzioni, elenchi di password rubate. */
+async function assertPassword(password: string) {
+  const problem = await passwordProblem(password);
+  if (problem !== null) {
+    throw new Error(problem);
   }
 }
 
@@ -65,7 +69,7 @@ function assertPassword(password: string) {
 export const createAdmin = internalAction({
   args: { email: v.string(), password: v.string(), name: v.string() },
   handler: async (ctx, args) => {
-    assertPassword(args.password);
+    await assertPassword(args.password);
     const email = args.email.trim().toLowerCase();
     const auth = betterAuth(createAuthOptions(ctx, { allowSignUp: true }));
     const authContext = await auth.$context;
@@ -93,7 +97,7 @@ export const createAdmin = internalAction({
 export const setPassword = internalAction({
   args: { email: v.string(), password: v.string() },
   handler: async (ctx, args) => {
-    assertPassword(args.password);
+    await assertPassword(args.password);
     const email = args.email.trim().toLowerCase();
     const auth = betterAuth(createAuthOptions(ctx));
     const authContext = await auth.$context;
@@ -104,7 +108,34 @@ export const setPassword = internalAction({
     const hash = await authContext.password.hash(args.password);
     await authContext.internalAdapter.updatePassword(found.user.id, hash);
     await authContext.internalAdapter.deleteUserSessions(found.user.id);
+    // Se l'accesso era sospeso per troppi tentativi, con la password nuova si riparte.
+    await ctx.runMutation(internal.signInGuard.unlock, { email });
     return `Password aggiornata per ${email}. Tutti i dispositivi dovranno accedere di nuovo.`;
+  },
+});
+
+/**
+ * Spegne la verifica in due passaggi di un account e chiude le sue sessioni.
+ * Serve quando Milo ha perso il telefono con l'app di autenticazione e non ha
+ * più i codici di riserva: dopo, entra con la sola password e la riattiva.
+ */
+export const resetTwoFactor = internalAction({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const email = args.email.trim().toLowerCase();
+    const auth = betterAuth(createAuthOptions(ctx));
+    const authContext = await auth.$context;
+    const found = await authContext.internalAdapter.findUserByEmail(email);
+    if (found === null) {
+      throw new Error(`Nessun account con l'email ${email}.`);
+    }
+    await authContext.adapter.deleteMany({
+      model: 'twoFactor',
+      where: [{ field: 'userId', value: found.user.id }],
+    });
+    await authContext.internalAdapter.updateUser(found.user.id, { twoFactorEnabled: false });
+    await authContext.internalAdapter.deleteUserSessions(found.user.id);
+    return `Verifica in due passaggi spenta per ${email}. Tutti i dispositivi dovranno accedere di nuovo.`;
   },
 });
 
@@ -141,7 +172,7 @@ export const seedDemo = internalMutation({
 
     const clientIds = [];
     for (const [name, phone] of DEMO_CLIENTS) {
-      clientIds.push(await findOrCreateClient(ctx, { name, phone }));
+      clientIds.push((await findOrCreateClient(ctx, { name, phone })).id);
     }
 
     const now = Date.now();

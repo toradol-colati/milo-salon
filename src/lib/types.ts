@@ -8,5 +8,5 @@ export type AgendaAppointment = Agenda['appointments'][number];
 export type AgendaBlock = Agenda['blocks'][number];
 export type AppointmentStatus = AgendaAppointment['status'];
 export type Service = FunctionReturnType<typeof api.services.list>[number];
-export type Client = FunctionReturnType<typeof api.clients.list>[number];
+export type Client = FunctionReturnType<typeof api.clients.suggest>[number];
 export type Settings = FunctionReturnType<typeof api.settings.get>;

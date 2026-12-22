@@ -6,7 +6,7 @@ import { isWithinOpening, overlaps } from '../shared/slots';
 import { dateKeyOf, weekdayOf } from '../shared/time';
 import { api, internal } from './_generated/api';
 import schema from './schema';
-import { at, modules } from './test.setup';
+import { at, FIRST_PAGE, modules } from './test.setup';
 
 describe('setup', () => {
   beforeEach(() => {
@@ -104,7 +104,9 @@ describe('setup', () => {
       });
     });
     const search = async (text: string) =>
-      (await milo.query(api.clients.list, { search: text })).map((client) => client.name);
+      (await milo.query(api.clients.list, { search: text, paginationOpts: FIRST_PAGE })).page.map(
+        (client) => client.name,
+      );
     expect(await search('0001')).toEqual([]);
 
     expect(await t.mutation(internal.setup.reindexClients, {})).toBe(

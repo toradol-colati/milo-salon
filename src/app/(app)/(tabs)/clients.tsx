@@ -10,17 +10,25 @@ import { TextField } from '@/components/fields';
 import { SearchIcon, UserPlusIcon, UsersIcon } from '@/components/icons';
 import { AppText } from '@/components/text';
 import { countNoShows } from '@/lib/appointments';
-import { useStaffQuery } from '@/lib/convex';
+import { useStaffPaginatedQuery } from '@/lib/convex';
 import { useDebounced } from '@/lib/hooks';
 import { colors, MAX_CONTENT_WIDTH, radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
-import { CLIENT_LIST_LIMIT } from '@shared/defaults';
 import { formatPhone } from '@shared/phone';
+
+/** Quante schede arrivano per volta scorrendo la rubrica. */
+const PAGE_SIZE = 40;
 
 export default function ClientsScreen() {
   const [text, setText] = useState('');
   const search = useDebounced(text.trim(), 200);
-  const clients = useStaffQuery(api.clients.list, { search });
+  const { results, status, loadMore } = useStaffPaginatedQuery(api.clients.list, { search }, PAGE_SIZE);
+  // Mentre arriva la prima pagina di una nuova ricerca resta a schermo l'elenco di prima.
+  const [shown, setShown] = useState<typeof results | undefined>(undefined);
+  if (status !== 'LoadingFirstPage' && shown !== results) {
+    setShown(results);
+  }
+  const clients = status === 'LoadingFirstPage' ? shown : results;
 
   return (
     <View style={styles.screen}>
@@ -64,10 +72,14 @@ export default function ClientsScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.list}
           ItemSeparatorComponent={Separator}
+          onEndReachedThreshold={0.6}
+          onEndReached={() => {
+            if (status === 'CanLoadMore') loadMore(PAGE_SIZE);
+          }}
           ListFooterComponent={
-            search === '' && clients.length >= CLIENT_LIST_LIMIT ? (
+            status === 'LoadingMore' ? (
               <AppText variant="small" style={styles.footer}>
-                {`Sono mostrati i primi ${CLIENT_LIST_LIMIT} clienti in ordine alfabetico. Per trovare gli altri usa la ricerca.`}
+                Carico altri clienti…
               </AppText>
             ) : undefined
           }

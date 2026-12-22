@@ -41,5 +41,5 @@ export const SLOT_STEP_OPTIONS = [5, 10, 15, 20, 30, 60];
 /** Durata massima di un appuntamento. Serve anche a limitare le letture quando si cercano sovrapposizioni. */
 export const MAX_APPOINTMENT_MINUTES = 8 * 60;
 
-/** Quanti clienti mostra la rubrica quando non si cerca nulla: oltre, serve la ricerca. */
-export const CLIENT_LIST_LIMIT = 200;
+/** Per quanti giorni una scheda eliminata resta nel cestino prima di sparire per sempre. */
+export const TRASH_DAYS = 30;

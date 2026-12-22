@@ -2,7 +2,8 @@ import { getFunctionName, type FunctionReference } from 'convex/server';
 import { describe, expect, it } from 'vitest';
 
 import { api } from './_generated/api';
-import { at, expectAppError, modules, MONDAY, setupShop } from './test.setup';
+import type { Id } from './_generated/dataModel';
+import { at, expectAppError, FIRST_PAGE, modules, MONDAY, setupShop } from './test.setup';
 
 type Shop = Awaited<ReturnType<typeof setupShop>>;
 type AnyQuery = FunctionReference<'query', 'public', any, any>;
@@ -24,14 +25,24 @@ async function protectedCalls(shop: Shop) {
     allDay: false,
     cancelAppointments: false,
   });
+  // Due schede già nel cestino: una da riprendere, una da cancellare per sempre.
+  const trashed: Id<'trash'>[] = [];
+  for (const name of ['Da Riprendere', 'Da Cancellare']) {
+    const id = await shop.milo.mutation(api.clients.create, { name });
+    trashed.push((await shop.milo.mutation(api.clients.remove, { id }))!);
+  }
   const queries: [AnyQuery, Record<string, unknown>][] = [
     [api.agenda.range, { from: at(MONDAY, 0), to: at(MONDAY, 24) }],
     [api.appointments.get, { id: appointment }],
+    [api.audit.list, { paginationOpts: FIRST_PAGE }],
     [api.blocks.list, { from: at(MONDAY, 0) }],
     [api.blocks.affected, { start: at(MONDAY, 9), end: at(MONDAY, 10) }],
-    [api.clients.list, { search: '' }],
-    [api.clients.list, { search: 'luca' }],
+    [api.clients.list, { search: '', paginationOpts: FIRST_PAGE }],
+    [api.clients.list, { search: 'luca', paginationOpts: FIRST_PAGE }],
+    [api.clients.suggest, { search: '' }],
+    [api.clients.suggest, { search: 'luca' }],
     [api.clients.get, { id: shop.clients.luca }],
+    [api.trash.list, {}],
     [api.services.list, {}],
     [api.settings.get, {}],
   ];
@@ -50,7 +61,10 @@ async function protectedCalls(shop: Shop) {
     [api.blocks.remove, { id: blockId }],
     [api.clients.create, { name: 'Intruso' }],
     [api.clients.update, { id: shop.clients.luca, name: 'Cambiato' }],
+    [api.clients.exportData, { id: shop.clients.luca }],
     [api.clients.remove, { id: shop.clients.luca }],
+    [api.trash.restore, { id: trashed[0] }],
+    [api.trash.erase, { id: trashed[1] }],
     [api.services.create, { name: 'Gratis', durationMinutes: 30 }],
     [api.services.update, { id: shop.services.cut, active: false }],
     [api.settings.update, { shopName: 'Hackerato' }],
@@ -62,11 +76,14 @@ async function protectedCalls(shop: Shop) {
 async function snapshot(shop: Shop) {
   return await shop.t.run(async (ctx) => ({
     appointments: await ctx.db.query('appointments').collect(),
+    auditLog: await ctx.db.query('auditLog').collect(),
     blocks: await ctx.db.query('blocks').collect(),
     clients: await ctx.db.query('clients').collect(),
     services: await ctx.db.query('services').collect(),
     settings: await ctx.db.query('settings').collect(),
+    signInFailures: await ctx.db.query('signInFailures').collect(),
     staff: await ctx.db.query('staff').collect(),
+    trash: await ctx.db.query('trash').collect(),
   }));
 }
 

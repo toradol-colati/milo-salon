@@ -4,6 +4,7 @@ import { MINUTE_MS } from '../shared/time';
 import type { Id } from './_generated/dataModel';
 import { findOrCreateClient } from './clients';
 import { appError, staffMutation, staffQuery } from './lib/access';
+import { recordAudit } from './lib/audit';
 import { assertSlotAvailable, isValidInstant, occupiesTime } from './lib/schedule';
 
 function cleanNotes(input: string | undefined): string | undefined {
@@ -24,7 +25,22 @@ export const get = staffQuery({
       ctx.db.get('services', appointment.serviceId),
     ]);
     if (client === null || service === null) return null;
-    return { ...appointment, client, service };
+    // Solo i campi che la scheda dell'appuntamento mostra.
+    return {
+      _id: appointment._id,
+      start: appointment.start,
+      end: appointment.end,
+      status: appointment.status,
+      notes: appointment.notes,
+      serviceId: appointment.serviceId,
+      client: {
+        _id: client._id,
+        name: client.name,
+        phone: client.phone,
+        noShowCount: client.noShowCount,
+      },
+      service: { _id: service._id, name: service.name },
+    };
   },
 });
 
@@ -63,10 +79,14 @@ export const create = staffMutation({
       }
       clientId = args.clientId;
     } else {
-      clientId = await findOrCreateClient(ctx, args.newClient!);
+      const client = await findOrCreateClient(ctx, args.newClient!);
+      clientId = client.id;
+      if (client.created) {
+        await recordAudit(ctx, ctx.staff.name, 'client.create', { clientId });
+      }
     }
 
-    return await ctx.db.insert('appointments', {
+    const id = await ctx.db.insert('appointments', {
       clientId,
       serviceId: args.serviceId,
       start: slot.start,
@@ -75,6 +95,11 @@ export const create = staffMutation({
       source: 'staff',
       notes,
     });
+    await recordAudit(ctx, ctx.staff.name, 'appointment.create', {
+      clientId,
+      details: { start: slot.start, service: service.name },
+    });
+    return id;
   },
 });
 
@@ -96,9 +121,14 @@ export const reschedule = staffMutation({
     if (!isValidInstant(args.start)) {
       throw appError('INVALID', 'Orario non valido.');
     }
+    if (args.start === appointment.start) return null;
     const slot = { start: args.start, end: args.start + (appointment.end - appointment.start) };
     await assertSlotAvailable(ctx, slot, { force: args.force ?? false, excludeId: args.id });
     await ctx.db.patch('appointments', args.id, slot);
+    await recordAudit(ctx, ctx.staff.name, 'appointment.move', {
+      clientId: appointment.clientId,
+      details: { from: appointment.start, to: slot.start },
+    });
     return null;
   },
 });
@@ -127,9 +157,21 @@ export const update = staffMutation({
       // Milo ha già scelto questo orario: orari di apertura e blocchi non si ricontrollano.
       await assertSlotAvailable(ctx, slot, { force: true, excludeId: args.id });
       await ctx.db.patch('appointments', args.id, { serviceId: args.serviceId, end: slot.end });
+      await recordAudit(ctx, ctx.staff.name, 'appointment.service', {
+        clientId: appointment.clientId,
+        details: { start: appointment.start, service: service.name },
+      });
     }
     if (args.notes !== undefined) {
-      await ctx.db.patch('appointments', args.id, { notes: cleanNotes(args.notes) });
+      const notes = cleanNotes(args.notes);
+      if (notes !== appointment.notes) {
+        await ctx.db.patch('appointments', args.id, { notes });
+        // Nel registro va il fatto, non il testo della nota.
+        await recordAudit(ctx, ctx.staff.name, 'appointment.notes', {
+          clientId: appointment.clientId,
+          details: { start: appointment.start },
+        });
+      }
     }
     return null;
   },
@@ -169,6 +211,10 @@ export const setStatus = staffMutation({
       }
     }
     await ctx.db.patch('appointments', args.id, { status: args.status });
+    await recordAudit(ctx, ctx.staff.name, 'appointment.status', {
+      clientId: appointment.clientId,
+      details: { start: appointment.start, status: args.status },
+    });
     return null;
   },
 });

@@ -2,6 +2,7 @@ import { v } from 'convex/values';
 
 import { MAX_APPOINTMENT_MINUTES } from '../shared/defaults';
 import { appError, staffMutation, staffQuery } from './lib/access';
+import { recordAudit } from './lib/audit';
 
 const MAX_SERVICES = 50;
 
@@ -36,7 +37,14 @@ export const list = staffQuery({
     const services = await ctx.db.query('services').take(MAX_SERVICES);
     return services
       .filter((service) => args.includeInactive || service.active)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((service) => ({
+        _id: service._id,
+        name: service.name,
+        durationMinutes: service.durationMinutes,
+        priceCents: service.priceCents,
+        active: service.active,
+      }));
   },
 });
 
@@ -55,13 +63,15 @@ export const create = staffMutation({
       throw appError('INVALID', `Si possono avere al massimo ${MAX_SERVICES} servizi.`);
     }
     const sortOrder = existing.reduce((max, service) => Math.max(max, service.sortOrder), 0) + 1;
-    return await ctx.db.insert('services', {
+    const id = await ctx.db.insert('services', {
       name,
       durationMinutes: args.durationMinutes,
       priceCents: args.priceCents,
       active: true,
       sortOrder,
     });
+    await recordAudit(ctx, ctx.staff.name, 'service.create', { details: { name } });
+    return id;
   },
 });
 
@@ -79,20 +89,34 @@ export const update = staffMutation({
     if (service === null) {
       throw appError('NOT_FOUND', 'Servizio non trovato.');
     }
+    const changed: string[] = [];
+    let name = service.name;
     if (args.name !== undefined) {
-      await ctx.db.patch('services', args.id, { name: cleanName(args.name) });
+      name = cleanName(args.name);
+      if (name !== service.name) {
+        await ctx.db.patch('services', args.id, { name });
+        changed.push('nome');
+      }
     }
-    if (args.durationMinutes !== undefined) {
+    if (args.durationMinutes !== undefined && args.durationMinutes !== service.durationMinutes) {
       // Vale per i prossimi appuntamenti: quelli già presi tengono la loro durata.
       assertDuration(args.durationMinutes);
       await ctx.db.patch('services', args.id, { durationMinutes: args.durationMinutes });
+      changed.push('durata');
     }
-    if (args.priceCents !== undefined) {
+    if (args.priceCents !== undefined && (args.priceCents ?? undefined) !== service.priceCents) {
       if (args.priceCents !== null) assertPrice(args.priceCents);
       await ctx.db.patch('services', args.id, { priceCents: args.priceCents ?? undefined });
+      changed.push('prezzo');
     }
-    if (args.active !== undefined) {
+    if (args.active !== undefined && args.active !== service.active) {
       await ctx.db.patch('services', args.id, { active: args.active });
+      changed.push(args.active ? 'riattivato' : 'disattivato');
+    }
+    if (changed.length > 0) {
+      await recordAudit(ctx, ctx.staff.name, 'service.update', {
+        details: { name, fields: changed.join(', ') },
+      });
     }
     return null;
   },

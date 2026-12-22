@@ -3,7 +3,8 @@ import { v } from 'convex/values';
 import { overlaps } from '../shared/slots';
 import { withClientAndService } from './agenda';
 import { appError, staffMutation, staffQuery } from './lib/access';
-import { appointmentsInRange, isValidInstant, MAX_BLOCK_MS } from './lib/schedule';
+import { recordAudit } from './lib/audit';
+import { appointmentsInRange, blocksInRange, isValidInstant, MAX_BLOCK_MS } from './lib/schedule';
 
 /** I blocchi che non sono ancora finiti all'istante `from`, dal più vicino. */
 export const list = staffQuery({
@@ -13,7 +14,15 @@ export const list = staffQuery({
       .query('blocks')
       .withIndex('by_end', (q) => q.gt('end', args.from))
       .take(200);
-    return blocks.sort((a, b) => a.start - b.start);
+    return blocks
+      .sort((a, b) => a.start - b.start)
+      .map((block) => ({
+        _id: block._id,
+        start: block.start,
+        end: block.end,
+        allDay: block.allDay,
+        reason: block.reason,
+      }));
   },
 });
 
@@ -66,12 +75,24 @@ export const create = staffMutation({
         }
       }
     }
-    const blockId = await ctx.db.insert('blocks', {
-      start: args.start,
-      end: args.end,
-      allDay: args.allDay,
-      reason: reason === '' ? undefined : reason,
-    });
+    // Lo stesso periodo bloccato due volte (un salvataggio ripetuto) resta un blocco solo.
+    const same = (await blocksInRange(ctx, interval)).find(
+      (block) => block.start === args.start && block.end === args.end,
+    );
+    const blockId =
+      same?._id ??
+      (await ctx.db.insert('blocks', {
+        start: args.start,
+        end: args.end,
+        allDay: args.allDay,
+        reason: reason === '' ? undefined : reason,
+      }));
+    if (same === undefined || cancelled > 0) {
+      // Il motivo è testo libero e non va nel registro.
+      await recordAudit(ctx, ctx.staff.name, 'block.create', {
+        details: { start: args.start, end: args.end, allDay: args.allDay, cancelled },
+      });
+    }
     return { blockId, cancelled };
   },
 });
@@ -79,8 +100,12 @@ export const create = staffMutation({
 export const remove = staffMutation({
   args: { id: v.id('blocks') },
   handler: async (ctx, args) => {
-    if ((await ctx.db.get('blocks', args.id)) !== null) {
+    const block = await ctx.db.get('blocks', args.id);
+    if (block !== null) {
       await ctx.db.delete('blocks', args.id);
+      await recordAudit(ctx, ctx.staff.name, 'block.remove', {
+        details: { start: block.start, end: block.end, allDay: block.allDay },
+      });
     }
     return null;
   },

@@ -7,7 +7,10 @@ import { appointmentsInRange, blocksInRange, occupiesTime } from './lib/schedule
 
 const MAX_RANGE_MS = 62 * 24 * 60 * 60 * 1000;
 
-/** Aggiunge cliente e servizio a ogni appuntamento, leggendo ogni documento una volta sola. */
+/**
+ * Aggiunge cliente e servizio a ogni appuntamento, leggendo ogni documento una
+ * volta sola. Restituisce solo i campi che le schermate mostrano.
+ */
 export async function withClientAndService(ctx: QueryCtx, appointments: Doc<'appointments'>[]) {
   const clients = new Map<Id<'clients'>, Doc<'clients'> | null>();
   const services = new Map<Id<'services'>, Doc<'services'> | null>();
@@ -27,13 +30,9 @@ export async function withClientAndService(ctx: QueryCtx, appointments: Doc<'app
       start: appointment.start,
       end: appointment.end,
       status: appointment.status,
-      source: appointment.source,
-      notes: appointment.notes,
-      clientId: appointment.clientId,
       clientName: client?.name ?? 'Cliente',
       clientPhone: client?.phone ?? '',
       clientNoShowCount: client?.noShowCount ?? 0,
-      serviceId: appointment.serviceId,
       serviceName: service?.name ?? 'Servizio',
     };
   });
@@ -55,8 +54,17 @@ export const range = staffQuery({
       .sort((a, b) => a.start - b.start);
     const blocks = (await blocksInRange(ctx, interval)).sort((a, b) => a.start - b.start);
     return {
-      appointments: await withClientAndService(ctx, appointments),
-      blocks,
+      // Il telefono serve solo aprendo l'appuntamento: in agenda non viaggia.
+      appointments: (await withClientAndService(ctx, appointments)).map(
+        ({ clientPhone: _phone, ...appointment }) => appointment,
+      ),
+      blocks: blocks.map((block) => ({
+        _id: block._id,
+        start: block.start,
+        end: block.end,
+        allDay: block.allDay,
+        reason: block.reason,
+      })),
     };
   },
 });

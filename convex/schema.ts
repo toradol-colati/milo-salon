@@ -88,4 +88,67 @@ export default defineSchema({
     allDay: v.boolean(),
     reason: v.optional(v.string()),
   }).index('by_end', ['end']),
+
+  /**
+   * Il cestino: una scheda cliente eliminata, con i suoi appuntamenti, così
+   * com'era. Dopo TRASH_DAYS giorni viene cancellata per sempre (convex/crons.ts).
+   * La scheda e gli appuntamenti escono dalle loro tabelle: agenda, rubrica e
+   * controllo degli orari non devono sapere nulla del cestino.
+   */
+  trash: defineTable({
+    /** L'id che la scheda aveva in `clients`: serve al registro delle attività. */
+    clientId: v.string(),
+    deletedAt: v.number(),
+    client: v.object({
+      name: v.string(),
+      phone: v.string(),
+      email: v.optional(v.string()),
+      notes: v.optional(v.string()),
+      noShowCount: v.number(),
+    }),
+    appointments: v.array(
+      v.object({
+        serviceId: v.id('services'),
+        start: v.number(),
+        end: v.number(),
+        status: appointmentStatus,
+        source: appointmentSource,
+        notes: v.optional(v.string()),
+      }),
+    ),
+  })
+    .index('by_deletedAt', ['deletedAt'])
+    .index('by_clientId', ['clientId']),
+
+  /**
+   * Registro delle attività: chi ha fatto cosa e quando (`_creationTime`).
+   * Non contiene nomi, telefoni né note: il cliente è indicato con il suo id e
+   * il nome si legge dalla scheda al momento di mostrare il registro. Così,
+   * cancellata una scheda, nel registro non resta nulla di personale.
+   */
+  auditLog: defineTable({
+    /** Nome di chi ha agito; `Sistema` per le operazioni automatiche. */
+    actor: v.string(),
+    action: v.string(),
+    clientId: v.optional(v.string()),
+    /** Dati dell'azione: orari, stati, nomi dei campi cambiati. */
+    details: v.optional(v.record(v.string(), v.union(v.string(), v.number(), v.boolean()))),
+  }).index('by_clientId', ['clientId']),
+
+  /**
+   * Tentativi di accesso falliti, per sospendere un indirizzo dopo troppi
+   * errori (convex/signInGuard.ts). Dell'email si salva solo l'impronta.
+   */
+  signInFailures: defineTable({
+    key: v.string(),
+    count: v.number(),
+    /** Inizio della serie di errori in corso. */
+    since: v.number(),
+    lockedUntil: v.optional(v.number()),
+    /** Vero quando la sospensione in corso è già stata scritta nel registro. */
+    notified: v.optional(v.boolean()),
+    updatedAt: v.number(),
+  })
+    .index('by_key', ['key'])
+    .index('by_updatedAt', ['updatedAt']),
 });
