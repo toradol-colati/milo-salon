@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { BanIcon, CheckIcon } from '@/components/icons';
+import { Bone, Skeleton } from '@/components/motion';
 import { AppText } from '@/components/text';
 import type { AgendaAppointment, AgendaBlock } from '@/lib/types';
 import { colors, fonts, radius, spacing } from '@/theme';
@@ -106,7 +107,11 @@ export function DayGrid({
               accessibilityRole="button"
               accessibilityLabel={`Blocco${block.reason ? `: ${block.reason}` : ''}`}
               onPress={() => onPressBlock(block)}
-              style={[styles.block, { top: top(start) + 1, height: top(end) - top(start) - 2 }]}>
+              style={({ pressed }) => [
+                styles.block,
+                { top: top(start) + 1, height: top(end) - top(start) - 2 },
+                pressed ? styles.cardPressed : null,
+              ]}>
               <BanIcon color={colors.muted} size={14} strokeWidth={2.25} />
               <AppText variant="caption" numberOfLines={1} style={styles.blockLabel}>
                 {block.reason ?? 'Bloccato'}
@@ -129,14 +134,15 @@ export function DayGrid({
               accessibilityLabel={`${appointment.clientName}, ${appointment.serviceName}, ${timeRange}`}
               onPress={() => onPressAppointment(appointment._id)}
               testID={`appointment-${appointment.clientName}`}
-              style={({ pressed }) => [
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 styles.card,
                 {
                   top: top(range.start) + 1,
                   height: cardHeight,
                   backgroundColor: tones.background,
-                  borderLeftColor: tones.bar,
                 },
+                hovered ? styles.cardHovered : null,
+                { borderLeftColor: tones.bar },
                 compact ? styles.cardCompact : null,
                 pressed ? styles.cardPressed : null,
               ]}>
@@ -178,6 +184,39 @@ export function DayGrid({
   );
 }
 
+/** Dove stanno le sagome: ora di inizio e durata in minuti, a partire dalla prima riga. */
+const SKELETON_CARDS = [
+  { start: 30, minutes: 45 },
+  { start: 105, minutes: 30 },
+  { start: 180, minutes: 30 },
+  { start: 225, minutes: 45 },
+  { start: 330, minutes: 30 },
+];
+
+/** La giornata mentre arriva: le righe delle ore e qualche sagoma al posto degli appuntamenti. */
+export function DayGridSkeleton() {
+  const hours = [0, 1, 2, 3, 4, 5, 6];
+  return (
+    <Skeleton label="Carico l’agenda" style={[styles.grid, { height: hours.length * HOUR_HEIGHT }]}>
+      {hours.map((hour) => (
+        <View key={hour} style={[styles.hour, { top: EDGE + hour * HOUR_HEIGHT }]}>
+          <View style={styles.skeletonHour}>
+            <Bone width={30} height={10} />
+          </View>
+          <View style={styles.hourLine} />
+        </View>
+      ))}
+      {SKELETON_CARDS.map((card) => (
+        <Bone
+          key={card.start}
+          height={card.minutes * PX_PER_MINUTE - 2}
+          style={[styles.skeletonCard, { top: EDGE + card.start * PX_PER_MINUTE + 1 }]}
+        />
+      ))}
+    </Skeleton>
+  );
+}
+
 const statusTones = {
   confirmed: { background: colors.surface, bar: colors.accent },
   completed: { background: colors.greenTint, bar: colors.green },
@@ -199,10 +238,11 @@ const styles = StyleSheet.create({
   hourLabel: {
     width: GUTTER - spacing.sm,
     textAlign: 'right',
-    fontFamily: fonts.headingMedium,
+    fontFamily: fonts.bodyMedium,
     fontSize: 12,
     lineHeight: 16,
     color: colors.muted,
+    fontVariant: ['tabular-nums'],
   },
   hourLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.sm },
   slot: { position: 'absolute', left: GUTTER, right: 0 },
@@ -216,11 +256,11 @@ const styles = StyleSheet.create({
     gap: spacing.xs + 2,
     paddingHorizontal: spacing.sm + 2,
     paddingTop: 5,
-    borderRadius: radius.sm,
+    borderRadius: radius.block,
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: colors.faint,
-    backgroundColor: '#ebe3ce',
+    backgroundColor: colors.blocked,
     overflow: 'hidden',
   },
   blockLabel: { flex: 1 },
@@ -232,14 +272,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.sm + 2,
-    borderRadius: radius.sm,
+    borderRadius: radius.block,
     borderWidth: 1,
     borderColor: colors.border,
     borderLeftWidth: 4,
     overflow: 'hidden',
   },
   cardCompact: { paddingVertical: 0 },
-  cardPressed: { opacity: 0.75 },
+  cardPressed: { opacity: 0.7 },
+  cardHovered: { borderColor: colors.faint },
   cardText: { flex: 1, minWidth: 0 },
   cardName: { fontFamily: fonts.bodySemiBold, fontSize: 15, lineHeight: 19, color: colors.inkStrong },
   cardTextCompact: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
@@ -257,4 +298,6 @@ const styles = StyleSheet.create({
   },
   nowDot: { width: 10, height: 10, borderRadius: radius.pill, backgroundColor: colors.accent },
   nowLine: { flex: 1, height: 2, backgroundColor: colors.accent },
+  skeletonHour: { width: GUTTER - spacing.sm, alignItems: 'flex-end' },
+  skeletonCard: { position: 'absolute', left: GUTTER + 2, right: spacing.md, width: undefined },
 });

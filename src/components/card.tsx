@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'rea
 import { colors, radius, spacing } from '@/theme';
 
 import { ChevronRightIcon, type IconComponent } from './icons';
+import { Bone, Skeleton } from './motion';
 import { AppText } from './text';
 
 export function Card({
@@ -40,19 +41,22 @@ type RowProps = {
   /** Contenuto a destra al posto della freccia. */
   right?: ReactNode;
   onPress?: () => void;
+  /** `danger` per le righe che eliminano qualcosa. */
+  tone?: 'default' | 'danger';
   testID?: string;
 };
 
-export function ListRow({ title, subtitle, icon: Icon, right, onPress, testID }: RowProps) {
+export function ListRow({ title, subtitle, icon: Icon, right, onPress, tone = 'default', testID }: RowProps) {
+  const ink = tone === 'danger' ? colors.danger : colors.inkStrong;
   const content = (
     <>
       {Icon ? (
-        <View style={styles.rowIcon}>
-          <Icon color={colors.inkStrong} size={20} strokeWidth={2} />
+        <View style={[styles.rowIcon, tone === 'danger' ? styles.rowIconDanger : null]}>
+          <Icon color={ink} size={20} strokeWidth={2} />
         </View>
       ) : null}
       <View style={styles.rowText}>
-        <AppText variant="bodyStrong" numberOfLines={1}>
+        <AppText variant="bodyStrong" numberOfLines={1} color={tone === 'danger' ? ink : undefined}>
           {title}
         </AppText>
         {subtitle ? (
@@ -72,9 +76,34 @@ export function ListRow({ title, subtitle, icon: Icon, right, onPress, testID }:
       accessibilityRole="button"
       onPress={onPress}
       testID={testID}
-      style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}>
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.row,
+        hovered ? styles.rowHovered : null,
+        pressed ? styles.rowPressed : null,
+      ]}>
       {content}
     </Pressable>
+  );
+}
+
+/** Un elenco di righe mentre arriva: la stessa scheda, con le sagome al posto dei testi. */
+export function CardListSkeleton({ rows = 5, label }: { rows?: number; label?: string }) {
+  return (
+    <Skeleton label={label}>
+      <View style={styles.card}>
+        {Array.from({ length: rows }, (_, index) => (
+          <Fragment key={index}>
+            {index > 0 ? <View style={styles.divider} /> : null}
+            <View style={styles.row}>
+              <View style={styles.skeletonText}>
+                <Bone width={`${52 - (index % 3) * 9}%`} height={15} />
+                <Bone width={`${32 + (index % 2) * 9}%`} height={11} />
+              </View>
+            </View>
+          </Fragment>
+        ))}
+      </View>
+    </Skeleton>
   );
 }
 
@@ -104,7 +133,7 @@ export function Badge({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radius.card,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
@@ -115,24 +144,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    minHeight: 60,
+    minHeight: 62,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
+  rowHovered: { backgroundColor: colors.background },
   rowPressed: { backgroundColor: colors.sunken },
   rowIcon: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: radius.pill,
     backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  rowIconDanger: { backgroundColor: colors.dangerTint },
   rowText: { flex: 1, gap: 2 },
+  skeletonText: { flex: 1, gap: spacing.sm },
   badge: {
     alignSelf: 'flex-start',
     borderRadius: radius.pill,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
     paddingVertical: 3,
   },
 });

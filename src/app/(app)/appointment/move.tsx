@@ -5,14 +5,16 @@ import { useState } from 'react';
 import { Button } from '@/components/button';
 import { MonthCalendar } from '@/components/calendar';
 import { Card } from '@/components/card';
-import { EmptyState, Loading, Notice, useFeedback } from '@/components/feedback';
+import { EmptyState, Notice, useFeedback } from '@/components/feedback';
+import { FormSkeleton } from '@/components/fields';
 import { CalendarOffIcon } from '@/components/icons';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { SlotPicker } from '@/components/slot-picker';
 import { AppText } from '@/components/text';
 import { showAgendaDate } from '@/lib/agenda-store';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { useBusy } from '@/lib/hooks';
 import { useNow } from '@/lib/now';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
@@ -29,14 +31,14 @@ export default function MoveAppointmentScreen() {
 
   const [chosenDate, setChosenDate] = useState<DateKey | null>(null);
   const [start, setStart] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const header = <ScreenHeader title="Sposta appuntamento" leading="close" />;
   if (appointment === undefined) {
     return (
-      <Screen header={header} scroll={false}>
-        <Loading />
+      <Screen header={header}>
+        <FormSkeleton label="Preparo il modulo" />
       </Screen>
     );
   }
@@ -57,21 +59,19 @@ export default function MoveAppointmentScreen() {
   const dateKey = chosenDate ?? dateKeyOf(appointment.start);
   const needsConfirmation = failure?.code === 'OUTSIDE_HOURS' || failure?.code === 'BLOCKED';
 
-  async function save(force: boolean) {
-    if (start === null) return;
-    setSaving(true);
-    setFailure(null);
-    try {
-      await reschedule({ id: appointmentId, start, force: force || undefined });
-      showAgendaDate(dateKeyOf(start), 'day');
-      feedback.toast('Appuntamento spostato');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const save = (force: boolean) =>
+    runSave(async () => {
+      if (start === null) return;
+      setFailure(null);
+      try {
+        await reschedule({ id: appointmentId, start, force: force || undefined });
+        showAgendaDate(dateKeyOf(start), 'day');
+        feedback.toast('Appuntamento spostato');
+        goBack();
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
 
   return (
     <Screen

@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
 
 import { Button } from '@/components/button';
-import { Badge, CardList, ListRow } from '@/components/card';
-import { EmptyState, Loading } from '@/components/feedback';
+import { Badge, CardList, CardListSkeleton, ListRow } from '@/components/card';
+import { EmptyState } from '@/components/feedback';
 import { PlusIcon, ScissorsIcon } from '@/components/icons';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
@@ -16,7 +16,7 @@ export default function ServicesScreen() {
   return (
     <Screen header={<ScreenHeader title="Servizi e prezzi" />}>
       {services === undefined ? (
-        <Loading />
+        <CardListSkeleton rows={4} label="Carico i servizi" />
       ) : services.length === 0 ? (
         <EmptyState
           icon={ScissorsIcon}

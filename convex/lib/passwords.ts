@@ -1,5 +1,4 @@
-/** Lunghezza minima di una password: vale per l'app e per i comandi di servizio. */
-export const MIN_PASSWORD_LENGTH = 10;
+import { MIN_PASSWORD_LENGTH } from '../../shared/defaults';
 
 /** Password che compaiono come esempio nella documentazione: non devono finire su un account vero. */
 const DOCUMENTED_EXAMPLES = ['una-password-lunga'];

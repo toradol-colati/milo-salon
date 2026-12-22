@@ -3,21 +3,32 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, IconButton } from '@/components/button';
+import { Button, HoldButton, IconButton } from '@/components/button';
 import { Badge, Card, CardList, ListRow } from '@/components/card';
 import { clientArgs, ClientForm, type ClientDraft } from '@/components/client-form';
-import { EmptyState, Loading, Notice, useFeedback } from '@/components/feedback';
-import { CalendarPlusIcon, PencilIcon, PhoneIcon, UsersIcon } from '@/components/icons';
+import { EmptyState, Notice, useFeedback } from '@/components/feedback';
+import {
+  CalendarPlusIcon,
+  DownloadIcon,
+  PencilIcon,
+  PhoneIcon,
+  TrashIcon,
+  UsersIcon,
+} from '@/components/icons';
+import { Bone, Reveal, Skeleton } from '@/components/motion';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { countAppointments, countNoShows, STATUS } from '@/lib/appointments';
 import { callPhone } from '@/lib/call';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { fileSlug, shareText } from '@/lib/export';
+import { useBusy } from '@/lib/hooks';
 import { useNow } from '@/lib/now';
-import { spacing } from '@/theme';
+import { radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
+import { TRASH_DAYS } from '@shared/defaults';
 import { formatDateTime } from '@shared/format';
 import { formatPhone } from '@shared/phone';
 import { toShopTime } from '@shared/time';
@@ -30,15 +41,19 @@ export default function ClientScreen() {
   const record = useStaffQuery(api.clients.get, { id: clientId });
   const updateClient = useMutation(api.clients.update);
   const removeClient = useMutation(api.clients.remove);
+  const restoreClient = useMutation(api.trash.restore);
+  const exportClient = useMutation(api.clients.exportData);
 
   const [draft, setDraft] = useState<ClientDraft | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
+  const [removing, runRemove] = useBusy();
+  const [exporting, runExport] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   if (record === undefined) {
     return (
-      <Screen header={<ScreenHeader title="Cliente" />} scroll={false}>
-        <Loading />
+      <Screen header={<ScreenHeader title="Cliente" />}>
+        <ClientSkeleton />
       </Screen>
     );
   }
@@ -57,40 +72,62 @@ export default function ClientScreen() {
 
   const { client, history } = record;
 
-  async function save() {
-    if (draft === null) return;
-    setSaving(true);
-    setFailure(null);
-    try {
-      await updateClient({ id: clientId, ...clientArgs(draft) });
-      setDraft(null);
-      feedback.toast('Scheda aggiornata');
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function remove() {
-    const confirmed = await feedback.confirm({
-      title: `Eliminare ${client.name}?`,
-      message:
-        history.length > 0
-          ? `Si cancellano la scheda e ${history.length === 1 ? 'il suo appuntamento' : `i suoi ${history.length} appuntamenti`}, passati e futuri. Non si può annullare.`
-          : 'La scheda viene cancellata. Non si può annullare.',
-      confirmLabel: 'Elimina',
-      destructive: true,
+  const save = () =>
+    runSave(async () => {
+      if (draft === null) return;
+      setFailure(null);
+      try {
+        await updateClient({ id: clientId, ...clientArgs(draft) });
+        setDraft(null);
+        feedback.toast('Scheda aggiornata');
+      } catch (error) {
+        setFailure(reportError(error));
+      }
     });
-    if (!confirmed) return;
-    try {
-      await removeClient({ id: clientId });
-      feedback.toast('Cliente eliminato');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    }
-  }
+
+  const remove = () =>
+    runRemove(async () => {
+      setFailure(null);
+      try {
+        const trashId = await removeClient({ id: clientId });
+        goBack();
+        feedback.toast(`${client.name} è nel cestino`, {
+          action:
+            trashId === null
+              ? undefined
+              : {
+                  label: 'Annulla',
+                  onPress: () => {
+                    restoreClient({ id: trashId }).then(
+                      () => feedback.toast(`${client.name} è di nuovo in rubrica`),
+                      (error: unknown) =>
+                        feedback.toast(reportError(error).message, { tone: 'error' }),
+                    );
+                  },
+                },
+        });
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
+
+  const exportData = () =>
+    runExport(async () => {
+      setFailure(null);
+      try {
+        const data = await exportClient({ id: clientId });
+        const shared = await shareText(
+          `dati-${fileSlug(client.name)}.json`,
+          `Dati di ${client.name}`,
+          JSON.stringify(data, null, 2),
+        );
+        if (!shared) {
+          feedback.toast('Da questo dispositivo non si può esportare.', { tone: 'error' });
+        }
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
 
   if (draft !== null) {
     return (
@@ -130,6 +167,7 @@ export default function ClientScreen() {
 
   return (
     <Screen
+      contentStyle={styles.content}
       header={
         <ScreenHeader
           title={client.name}
@@ -150,6 +188,7 @@ export default function ClientScreen() {
           }
         />
       }>
+      <Reveal style={styles.content}>
       {failure ? <Notice tone="danger">{failure.message}</Notice> : null}
 
       <CardList>
@@ -160,7 +199,9 @@ export default function ClientScreen() {
             subtitle="Tocca per chiamare"
             onPress={() =>
               void callPhone(client.phone).then((ok) => {
-                if (!ok) feedback.toast('Da questo dispositivo non si può telefonare.');
+                if (!ok) {
+                  feedback.toast('Da questo dispositivo non si può telefonare.', { tone: 'error' });
+                }
               })}
             testID="client-call"
           />
@@ -219,17 +260,51 @@ export default function ClientScreen() {
         ) : null}
       </Section>
 
-      <Button
-        label="Elimina cliente"
-        variant="danger"
-        onPress={() => void remove()}
-        testID="client-remove"
-      />
+      <Section title="Dati del cliente">
+        <CardList>
+          <ListRow
+            icon={DownloadIcon}
+            title="Esporta i dati"
+            subtitle="Tutto quello che l’app conserva su di lui, da consegnargli se lo chiede"
+            right={exporting ? <View /> : undefined}
+            onPress={() => void exportData()}
+            testID="client-export"
+          />
+        </CardList>
+        <HoldButton
+          label="Elimina cliente"
+          icon={TrashIcon}
+          loading={removing}
+          onConfirm={() => void remove()}
+          testID="client-remove"
+        />
+        <AppText variant="small" style={styles.center}>
+          {`La scheda va nel cestino con ${history.length === 1 ? 'il suo appuntamento' : 'i suoi appuntamenti'}: per ${TRASH_DAYS} giorni si può riprendere dalle Impostazioni.`}
+        </AppText>
+      </Section>
+      </Reveal>
     </Screen>
+  );
+}
+
+/** La scheda mentre arriva: stesse forme, senza contenuto. */
+function ClientSkeleton() {
+  return (
+    <Skeleton label="Carico la scheda" style={styles.content}>
+      <Bone height={62} round={radius.card} />
+      <Bone height={52} round={radius.pill} />
+      <View style={styles.skeletonHistory}>
+        <Bone width={90} height={12} />
+        <Bone height={62 * 4} round={radius.card} />
+      </View>
+    </Skeleton>
   );
 }
 
 const styles = StyleSheet.create({
   form: { gap: spacing.lg },
+  content: { gap: spacing.xl },
   summary: { flexDirection: 'row', gap: spacing.sm },
+  center: { textAlign: 'center' },
+  skeletonHistory: { gap: spacing.md, marginTop: spacing.sm },
 });

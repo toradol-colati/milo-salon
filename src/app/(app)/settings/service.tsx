@@ -5,13 +5,14 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button, IconButton } from '@/components/button';
 import { Card } from '@/components/card';
-import { EmptyState, Loading, Notice, useFeedback } from '@/components/feedback';
-import { Chip, ChipGroup, SwitchRow, TextField } from '@/components/fields';
+import { EmptyState, Notice, useFeedback } from '@/components/feedback';
+import { Chip, ChipGroup, FormSkeleton, SwitchRow, TextField } from '@/components/fields';
 import { MinusIcon, PlusIcon, ScissorsIcon } from '@/components/icons';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { useBusy } from '@/lib/hooks';
 import type { Service } from '@/lib/types';
 import { colors, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -28,8 +29,8 @@ export default function ServiceScreen() {
   const title = id ? 'Modifica servizio' : 'Nuovo servizio';
   if (services === undefined) {
     return (
-      <Screen header={<ScreenHeader title={title} />} scroll={false}>
-        <Loading />
+      <Screen header={<ScreenHeader title={title} />}>
+        <FormSkeleton label="Carico il servizio" />
       </Screen>
     );
   }
@@ -57,37 +58,35 @@ function ServiceForm({ title, service }: { title: string; service: Service | und
   const [duration, setDuration] = useState(service?.durationMinutes ?? 30);
   const [price, setPrice] = useState(priceToInput(service?.priceCents));
   const [active, setActive] = useState(service?.active ?? true);
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const priceCents = parsePrice(price);
   const priceError = priceCents === null ? 'Scrivi solo la cifra, per esempio 18 oppure 18,50.' : null;
   const canSave = name.trim() !== '' && priceCents !== null;
 
-  async function save() {
-    if (priceCents === null) return;
-    setSaving(true);
-    setFailure(null);
-    try {
-      if (service) {
-        await updateService({
-          id: service._id as Id<'services'>,
-          name,
-          durationMinutes: duration,
-          priceCents: priceCents ?? null,
-          active,
-        });
-      } else {
-        await createService({ name, durationMinutes: duration, priceCents });
+  const save = () =>
+    runSave(async () => {
+      if (priceCents === null) return;
+      setFailure(null);
+      try {
+        if (service) {
+          await updateService({
+            id: service._id as Id<'services'>,
+            name,
+            durationMinutes: duration,
+            priceCents: priceCents ?? null,
+            active,
+          });
+        } else {
+          await createService({ name, durationMinutes: duration, priceCents });
+        }
+        feedback.toast(service ? 'Servizio aggiornato' : 'Servizio aggiunto');
+        goBack();
+      } catch (error) {
+        setFailure(reportError(error));
       }
-      feedback.toast(service ? 'Servizio aggiornato' : 'Servizio aggiunto');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
+    });
 
   return (
     <Screen

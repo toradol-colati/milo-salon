@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     backgroundColor: colors.surface,
-    borderRadius: radius.md + 4,
+    borderRadius: radius.sheet,
     padding: spacing.lg,
     gap: spacing.sm,
   },

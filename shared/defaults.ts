@@ -41,5 +41,8 @@ export const SLOT_STEP_OPTIONS = [5, 10, 15, 20, 30, 60];
 /** Durata massima di un appuntamento. Serve anche a limitare le letture quando si cercano sovrapposizioni. */
 export const MAX_APPOINTMENT_MINUTES = 8 * 60;
 
+/** Lunghezza minima di una password: la controlla il server, l'app la dice prima di salvare. */
+export const MIN_PASSWORD_LENGTH = 10;
+
 /** Per quanti giorni una scheda eliminata resta nel cestino prima di sparire per sempre. */
 export const TRASH_DAYS = 30;

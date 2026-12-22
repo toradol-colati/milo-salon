@@ -2,12 +2,13 @@ import { useMutation } from 'convex/react';
 import { useState } from 'react';
 
 import { Button } from '@/components/button';
-import { Loading, Notice, useFeedback } from '@/components/feedback';
-import { Chip, ChipGroup } from '@/components/fields';
+import { Notice, useFeedback } from '@/components/feedback';
+import { Chip, ChipGroup, FormSkeleton } from '@/components/fields';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { useBusy } from '@/lib/hooks';
 import type { Settings } from '@/lib/types';
 import { api } from '@convex/_generated/api';
 import { SLOT_STEP_OPTIONS } from '@shared/defaults';
@@ -71,8 +72,8 @@ export default function RulesScreen() {
   const settings = useStaffQuery(api.settings.get);
   if (settings === undefined) {
     return (
-      <Screen header={<ScreenHeader title="Regole dell’agenda" />} scroll={false}>
-        <Loading />
+      <Screen header={<ScreenHeader title="Regole dell’agenda" />}>
+        <FormSkeleton fields={4} label="Carico le regole" />
       </Screen>
     );
   }
@@ -89,7 +90,7 @@ function RulesForm({ initial }: { initial: Settings }) {
     bookingHorizonDays: initial.bookingHorizonDays,
     maxFutureBookingsPerClient: initial.maxFutureBookingsPerClient,
   });
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const changed = (Object.keys(rules) as (keyof Rules)[]).some((key) => rules[key] !== initial[key]);
@@ -99,19 +100,17 @@ function RulesForm({ initial }: { initial: Settings }) {
     setFailure(null);
   }
 
-  async function save() {
-    setSaving(true);
-    setFailure(null);
-    try {
-      await updateSettings(rules);
-      feedback.toast('Regole salvate');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const save = () =>
+    runSave(async () => {
+      setFailure(null);
+      try {
+        await updateSettings(rules);
+        feedback.toast('Regole salvate');
+        goBack();
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
 
   const step = rules.slotStepMinutes;
   const firstSlot = initial.weeklyHours.find((bands) => bands.length > 0)?.[0]?.start ?? 9 * 60;

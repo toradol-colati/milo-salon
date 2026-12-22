@@ -8,9 +8,11 @@ import {
   type ReactNode,
 } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { colors, radius, shadow, spacing } from '@/theme';
+import { haptics } from '@/lib/haptics';
+import { colors, fonts, motion, radius, shadow, spacing, TOUCH_TARGET } from '@/theme';
 
 import { Button } from './button';
 import { InfoIcon, TriangleAlertIcon, type IconComponent } from './icons';
@@ -25,14 +27,22 @@ type ConfirmOptions = {
   destructive?: boolean;
 };
 
+type ToastOptions = {
+  /** Un pulsante dentro il messaggio, di solito «Annulla». Il messaggio resta più a lungo. */
+  action?: { label: string; onPress: () => void };
+  /** `error` per dire che qualcosa non è riuscito: cambia la vibrazione. */
+  tone?: 'success' | 'error';
+};
+
 type FeedbackContextValue = {
   confirm: (options: ConfirmOptions) => Promise<boolean>;
-  toast: (message: string) => void;
+  toast: (message: string, options?: ToastOptions) => void;
 };
 
 const FeedbackContext = createContext<FeedbackContextValue | null>(null);
 
 const TOAST_MS = 3200;
+const TOAST_WITH_ACTION_MS = 6500;
 
 /**
  * Finestre di conferma e messaggi brevi. `Alert` di React Native non esiste
@@ -43,8 +53,19 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(
     null,
   );
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [current, setCurrent] = useState<{ message: string; action?: ToastOptions['action'] } | null>(
+    null,
+  );
+  const shown = useSharedValue(0);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const removeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimers = useCallback(() => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    if (removeTimer.current) clearTimeout(removeTimer.current);
+    hideTimer.current = null;
+    removeTimer.current = null;
+  }, []);
 
   const confirm = useCallback(
     (options: ConfirmOptions) =>
@@ -54,18 +75,34 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const toast = useCallback((message: string) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToastMessage(message);
-    toastTimer.current = setTimeout(() => setToastMessage(null), TOAST_MS);
-  }, []);
+  const hideToast = useCallback(() => {
+    clearTimers();
+    shown.set(withTiming(0, { duration: motion.fade }));
+    // Si toglie dallo schermo solo a dissolvenza finita.
+    removeTimer.current = setTimeout(() => setCurrent(null), motion.fade + 40);
+  }, [clearTimers, shown]);
 
-  useEffect(
-    () => () => {
-      if (toastTimer.current) clearTimeout(toastTimer.current);
+  const toast = useCallback(
+    (message: string, options: ToastOptions = {}) => {
+      clearTimers();
+      if (options.tone === 'error') {
+        haptics.error();
+      } else {
+        haptics.success();
+      }
+      setCurrent({ message, action: options.action });
+      shown.set(withTiming(1, { duration: motion.fade }));
+      hideTimer.current = setTimeout(hideToast, options.action ? TOAST_WITH_ACTION_MS : TOAST_MS);
     },
-    [],
+    [clearTimers, hideToast, shown],
   );
+
+  useEffect(() => clearTimers, [clearTimers]);
+
+  const toastStyle = useAnimatedStyle(() => ({
+    opacity: shown.get(),
+    transform: [{ translateY: (1 - shown.get()) * 14 }],
+  }));
 
   const answer = (ok: boolean) => {
     pending?.resolve(ok);
@@ -75,13 +112,32 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   return (
     <FeedbackContext.Provider value={{ confirm, toast }}>
       {children}
-      {toastMessage ? (
-        <View pointerEvents="none" style={[styles.toastLayer, { bottom: insets.bottom + 88 }]}>
-          <View accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.toast}>
-            <AppText variant="smallStrong" color={colors.white}>
-              {toastMessage}
+      {current ? (
+        <View pointerEvents="box-none" style={[styles.toastLayer, { bottom: insets.bottom + 92 }]}>
+          <Animated.View
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+            pointerEvents={current.action ? 'auto' : 'none'}
+            style={[styles.toast, current.action ? styles.toastWithAction : null, toastStyle]}
+            testID="toast">
+            <AppText variant="smallStrong" color={colors.white} style={styles.toastText}>
+              {current.message}
             </AppText>
-          </View>
+            {current.action ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={current.action.label}
+                onPress={() => {
+                  const { onPress } = current.action!;
+                  hideToast();
+                  onPress();
+                }}
+                testID="toast-action"
+                style={({ pressed }) => [styles.toastAction, pressed ? styles.toastActionPressed : null]}>
+                <AppText style={styles.toastActionLabel}>{current.action.label}</AppText>
+              </Pressable>
+            ) : null}
+          </Animated.View>
         </View>
       ) : null}
       <Modal
@@ -128,6 +184,7 @@ export function useFeedback(): FeedbackContextValue {
   return value;
 }
 
+/** L'attesa a tutto schermo all'avvio dell'app. Dentro le schermate si usano le sagome (`Skeleton`). */
 export function Loading({ label }: { label?: string }) {
   return (
     <View style={styles.centered}>
@@ -211,13 +268,28 @@ export function Notice({
 const styles = StyleSheet.create({
   toastLayer: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: spacing.lg },
   toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: TOUCH_TARGET + 4,
     backgroundColor: colors.inkStrong,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.sm,
     maxWidth: 480,
     ...shadow,
   },
+  toastWithAction: { paddingRight: spacing.sm },
+  toastText: { flexShrink: 1 },
+  toastAction: {
+    minHeight: TOUCH_TARGET - 8,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.inkPressed,
+  },
+  toastActionPressed: { opacity: 0.7 },
+  toastActionLabel: { fontFamily: fonts.bodySemiBold, fontSize: 14, lineHeight: 20, color: colors.accent },
   backdrop: {
     flex: 1,
     backgroundColor: colors.overlay,
@@ -230,12 +302,20 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 400,
     backgroundColor: colors.surface,
-    borderRadius: radius.md + 4,
+    borderRadius: radius.sheet,
     padding: spacing.xl,
     gap: spacing.md,
+    ...shadow,
   },
   dialogActions: { gap: spacing.sm, marginTop: spacing.sm },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    padding: spacing.xl,
+    backgroundColor: colors.background,
+  },
   empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
   emptyIcon: {
     width: 56,
@@ -247,7 +327,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   centerText: { textAlign: 'center' },
-  notice: { borderRadius: radius.md, padding: spacing.lg, gap: spacing.md },
+  notice: { borderRadius: radius.card, padding: spacing.lg, gap: spacing.md },
   noticeRow: { flexDirection: 'row', gap: spacing.md },
   noticeText: { flex: 1, gap: spacing.xs },
   noticeActions: { gap: spacing.sm },

@@ -1,11 +1,11 @@
 import { useMutation } from 'convex/react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button } from '@/components/button';
+import { Button, HoldButton } from '@/components/button';
 import { Badge, Card, CardList, ListRow } from '@/components/card';
-import { EmptyState, Loading, Notice, useFeedback } from '@/components/feedback';
+import { EmptyState, Notice, useFeedback } from '@/components/feedback';
 import { Chip, ChipGroup, TextField } from '@/components/fields';
 import {
   CalendarClockIcon,
@@ -14,16 +14,18 @@ import {
   PhoneIcon,
   UndoIcon,
   UserXIcon,
+  XIcon,
 } from '@/components/icons';
+import { Bone, Reveal, Skeleton } from '@/components/motion';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { countNoShows, STATUS } from '@/lib/appointments';
 import { callPhone } from '@/lib/call';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
 import { useNow } from '@/lib/now';
 import type { AppointmentStatus } from '@/lib/types';
-import { spacing } from '@/theme';
+import { radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
 import { formatDateLong, formatDuration, formatTimeRange } from '@shared/format';
@@ -45,13 +47,15 @@ export default function AppointmentScreen() {
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const [changingService, setChangingService] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  // Lo stato da solo non ferma due tocchi ravvicinati: arrivano prima che lo schermo si aggiorni.
+  const running = useRef(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const header = <ScreenHeader title="Appuntamento" />;
   if (appointment === undefined) {
     return (
-      <Screen header={header} scroll={false}>
-        <Loading />
+      <Screen header={header}>
+        <AppointmentSkeleton />
       </Screen>
     );
   }
@@ -69,53 +73,54 @@ export default function AppointmentScreen() {
   }
 
   const { client, service, status } = appointment;
-  const when = `${formatDateLong(dateKeyOf(appointment.start)).toLowerCase()}, ${formatTimeRange(appointment.start, appointment.end)}`;
   const started = now >= appointment.start;
   const notes = notesDraft ?? appointment.notes ?? '';
   const notesChanged = notesDraft !== null && notesDraft.trim() !== (appointment.notes ?? '');
 
   async function run(key: string, action: () => Promise<unknown>, done?: () => void) {
+    if (running.current) return;
+    running.current = true;
     setBusy(key);
     setFailure(null);
     try {
       await action();
       done?.();
     } catch (error) {
-      setFailure(describeError(error));
+      setFailure(reportError(error));
     } finally {
+      running.current = false;
       setBusy(null);
     }
   }
 
-  const changeStatus = (next: SettableStatus, message: string, leave = false) =>
+  /** Cambia lo stato, esce, e per qualche secondo lascia tornare indietro con «Annulla». */
+  const changeStatus = (next: Exclude<SettableStatus, 'confirmed'>, message: string) =>
     run(
       next,
       () => setStatus({ id: appointmentId, status: next }),
       () => {
-        feedback.toast(message);
-        if (leave) goBack();
+        goBack();
+        feedback.toast(message, {
+          action: {
+            label: 'Annulla',
+            onPress: () => {
+              setStatus({ id: appointmentId, status: 'confirmed' }).then(
+                () => feedback.toast('Appuntamento di nuovo confermato'),
+                (error: unknown) => feedback.toast(reportError(error).message, { tone: 'error' }),
+              );
+            },
+          },
+        });
       },
     );
 
-  async function cancel() {
-    const confirmed = await feedback.confirm({
-      title: 'Disdire l’appuntamento?',
-      message: `${client.name}, ${when}. L’orario torna libero. Ricordati di avvisare il cliente: l’app non manda ancora messaggi.`,
-      confirmLabel: 'Disdici',
-      cancelLabel: 'Tieni l’appuntamento',
-      destructive: true,
-    });
-    if (confirmed) {
-      await changeStatus('cancelled_by_shop', 'Appuntamento disdetto', true);
-    }
-  }
-
   return (
     <Screen header={header}>
+      <Reveal style={styles.content}>
       <Card>
         <Badge label={STATUS[status].label} tone={STATUS[status].tone} />
         <View style={styles.when}>
-          <AppText variant="title">{formatTimeRange(appointment.start, appointment.end)}</AppText>
+          <AppText variant="display">{formatTimeRange(appointment.start, appointment.end)}</AppText>
           <AppText variant="subheading">{formatDateLong(dateKeyOf(appointment.start))}</AppText>
           <AppText>
             {service.name} · {formatDuration((appointment.end - appointment.start) / MINUTE_MS)}
@@ -173,7 +178,9 @@ export default function AppointmentScreen() {
               subtitle="Tocca per chiamare"
               onPress={() =>
                 void callPhone(client.phone).then((ok) => {
-                  if (!ok) feedback.toast('Da questo dispositivo non si può telefonare.');
+                  if (!ok) {
+                    feedback.toast('Da questo dispositivo non si può telefonare.', { tone: 'error' });
+                  }
                 })}
               testID="appointment-call"
             />
@@ -222,7 +229,7 @@ export default function AppointmentScreen() {
                   label="Fatto"
                   icon={CheckIcon}
                   loading={busy === 'completed'}
-                  onPress={() => void changeStatus('completed', 'Segnato come fatto', true)}
+                  onPress={() => void changeStatus('completed', 'Segnato come fatto')}
                   testID="appointment-completed"
                 />
                 <Button
@@ -230,7 +237,7 @@ export default function AppointmentScreen() {
                   icon={UserXIcon}
                   variant="secondary"
                   loading={busy === 'no_show'}
-                  onPress={() => void changeStatus('no_show', 'Assenza segnata nella scheda del cliente', true)}
+                  onPress={() => void changeStatus('no_show', `Assenza segnata nella scheda di ${client.name}`)}
                   testID="appointment-no-show"
                 />
               </>
@@ -242,11 +249,16 @@ export default function AppointmentScreen() {
               onPress={() => router.push({ pathname: '/appointment/move', params: { id } })}
               testID="appointment-move"
             />
-            <Button
+            <HoldButton
               label="Disdici"
-              variant="danger"
+              icon={XIcon}
               loading={busy === 'cancelled_by_shop'}
-              onPress={() => void cancel()}
+              onConfirm={() =>
+                void changeStatus(
+                  'cancelled_by_shop',
+                  `Disdetto. L’app non manda messaggi: avvisa tu ${client.name}.`,
+                )
+              }
               testID="appointment-cancel"
             />
           </>
@@ -260,16 +272,42 @@ export default function AppointmentScreen() {
             icon={UndoIcon}
             variant="secondary"
             loading={busy === 'confirmed'}
-            onPress={() => void changeStatus('confirmed', 'Appuntamento di nuovo confermato')}
+            onPress={() =>
+              void run(
+                'confirmed',
+                () => setStatus({ id: appointmentId, status: 'confirmed' }),
+                () => feedback.toast('Appuntamento di nuovo confermato'),
+              )
+            }
             testID="appointment-restore"
           />
         )}
       </View>
+      </Reveal>
     </Screen>
   );
 }
 
+/** L'appuntamento mentre arriva: stesse forme, senza contenuto. */
+function AppointmentSkeleton() {
+  return (
+    <Skeleton label="Carico l’appuntamento" style={styles.content}>
+      <Bone height={168} round={radius.card} />
+      <View style={styles.skeletonGroup}>
+        <Bone width={70} height={12} />
+        <Bone height={124} round={radius.card} />
+      </View>
+      <View style={styles.skeletonGroup}>
+        <Bone width={50} height={12} />
+        <Bone height={52} round={radius.control} />
+      </View>
+    </Skeleton>
+  );
+}
+
 const styles = StyleSheet.create({
+  content: { gap: spacing.xl },
+  skeletonGroup: { gap: spacing.md },
   when: { gap: 2 },
   inlineAction: { alignSelf: 'flex-start' },
   // Il pulsante senza sfondo rientra del suo margine interno: così la scritta resta in colonna col testo sopra.

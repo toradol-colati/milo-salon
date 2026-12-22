@@ -1,9 +1,9 @@
 import { useMutation } from 'convex/react';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
-import { Button } from '@/components/button';
+import { Button, HoldButton } from '@/components/button';
 import { MonthCalendar, type DateRange } from '@/components/calendar';
 import { Card, CardList, ListRow } from '@/components/card';
 import { Notice, useFeedback } from '@/components/feedback';
@@ -16,7 +16,7 @@ import { showAgendaDate } from '@/lib/agenda-store';
 import { countAppointments } from '@/lib/appointments';
 import { callPhone } from '@/lib/call';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
 import { useNow } from '@/lib/now';
 import { spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -65,6 +65,8 @@ export default function NewBlockScreen() {
   const [reason, setReason] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [saving, setSaving] = useState<'cancel' | 'keep' | null>(null);
+  // Lo stato da solo non ferma due tocchi ravvicinati: arrivano prima che lo schermo si aggiorni.
+  const running = useRef(false);
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const interval =
@@ -76,6 +78,8 @@ export default function NewBlockScreen() {
   const dayCount = diffDays(range.from, range.to) + 1;
 
   async function save(cancelAppointments: boolean) {
+    if (running.current) return;
+    running.current = true;
     setSaving(cancelAppointments ? 'cancel' : 'keep');
     setFailure(null);
     try {
@@ -93,8 +97,9 @@ export default function NewBlockScreen() {
       );
       goBack();
     } catch (error) {
-      setFailure(describeError(error));
+      setFailure(reportError(error));
     } finally {
+      running.current = false;
       setSaving(null);
     }
   }
@@ -107,12 +112,12 @@ export default function NewBlockScreen() {
           {failure ? <Notice tone="danger">{failure.message}</Notice> : null}
           {affected !== undefined && affected.length > 0 ? (
             <>
-              <Button
+              <HoldButton
                 label={`Blocca e disdici ${countAppointments(affected.length)}`}
                 variant="dark"
-                disabled={!isValid || saving !== null}
+                disabled={!isValid || saving === 'keep'}
                 loading={saving === 'cancel'}
-                onPress={() => void save(true)}
+                onConfirm={() => void save(true)}
                 testID="block-save-cancel"
               />
               <Button

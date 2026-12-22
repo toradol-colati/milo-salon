@@ -7,14 +7,15 @@ import { Button } from '@/components/button';
 import { MonthCalendar } from '@/components/calendar';
 import { Card } from '@/components/card';
 import { ClientPicker, type SelectedClient } from '@/components/client-picker';
-import { Loading, Notice, useFeedback } from '@/components/feedback';
-import { Chip, ChipGroup, TextField } from '@/components/fields';
+import { Notice, useFeedback } from '@/components/feedback';
+import { Chip, ChipGroup, FormSkeleton, TextField } from '@/components/fields';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { SlotPicker } from '@/components/slot-picker';
 import { AppText } from '@/components/text';
 import { showAgendaDate } from '@/lib/agenda-store';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { useBusy } from '@/lib/hooks';
 import { useNow } from '@/lib/now';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
@@ -47,13 +48,13 @@ export default function NewAppointmentScreen() {
   const [chosenClient, setChosenClient] = useState<SelectedClient | null | undefined>(undefined);
   const [notes, setNotes] = useState('');
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   if (services === undefined) {
     return (
-      <Screen header={<ScreenHeader title="Nuovo appuntamento" leading="close" />} scroll={false}>
-        <Loading />
+      <Screen header={<ScreenHeader title="Nuovo appuntamento" leading="close" />}>
+        <FormSkeleton fields={4} label="Preparo il modulo" />
       </Screen>
     );
   }
@@ -74,29 +75,27 @@ export default function NewAppointmentScreen() {
   const clientReady = client !== null && (client.kind === 'existing' || client.name.trim() !== '');
   const canSave = service !== undefined && start !== null && clientReady;
 
-  async function save(force: boolean) {
-    if (service === undefined || start === null || client === null) return;
-    setSaving(true);
-    setFailure(null);
-    try {
-      await createAppointment({
-        ...(client.kind === 'existing'
-          ? { clientId: client.id }
-          : { newClient: { name: client.name, phone: client.phone.trim() || undefined } }),
-        serviceId: service._id,
-        start,
-        notes: notes.trim() || undefined,
-        force: force || undefined,
-      });
-      showAgendaDate(dateKeyOf(start), 'day');
-      feedback.toast('Appuntamento salvato');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const save = (force: boolean) =>
+    runSave(async () => {
+      if (service === undefined || start === null || client === null) return;
+      setFailure(null);
+      try {
+        await createAppointment({
+          ...(client.kind === 'existing'
+            ? { clientId: client.id }
+            : { newClient: { name: client.name, phone: client.phone.trim() || undefined } }),
+          serviceId: service._id,
+          start,
+          notes: notes.trim() || undefined,
+          force: force || undefined,
+        });
+        showAgendaDate(dateKeyOf(start), 'day');
+        feedback.toast('Appuntamento salvato');
+        goBack();
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
 
   const needsConfirmation = failure?.code === 'OUTSIDE_HOURS' || failure?.code === 'BLOCKED';
 

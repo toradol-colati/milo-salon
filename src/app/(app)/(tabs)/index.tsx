@@ -2,18 +2,19 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { DayGrid, dayGridOffset } from '@/components/agenda/day-grid';
-import { WeekGrid, WeekHeader } from '@/components/agenda/week-grid';
+import { DayGrid, dayGridOffset, DayGridSkeleton } from '@/components/agenda/day-grid';
+import { WeekGrid, WeekGridSkeleton, WeekHeader } from '@/components/agenda/week-grid';
 import { WeekStrip } from '@/components/agenda/week-strip';
 import { Button, IconButton } from '@/components/button';
 import { ScreenTop } from '@/components/connection-notice';
 import { DateDialog } from '@/components/date-dialog';
-import { Loading } from '@/components/feedback';
 import { Segmented } from '@/components/fields';
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from '@/components/icons';
+import { PressableScale, SlideIn, type SlideDirection } from '@/components/motion';
 import { AppText } from '@/components/text';
 import { setAgendaView, showAgendaDate, useAgendaState, type AgendaView } from '@/lib/agenda-store';
 import { useStaffQuery } from '@/lib/convex';
+import { haptics } from '@/lib/haptics';
 import { useNow } from '@/lib/now';
 import { colors, MAX_CONTENT_WIDTH, radius, shadow, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -44,6 +45,15 @@ export default function AgendaScreen() {
   const weekStart = startOfWeek(dateKey);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  // Cambiando giorno o settimana il contenuto entra dal lato verso cui si va.
+  const anchor = view === 'day' ? dateKey : weekStart;
+  const [shown, setShown] = useState({ view, anchor });
+  const [direction, setDirection] = useState<SlideDirection>('none');
+  if (shown.view !== view || shown.anchor !== anchor) {
+    setDirection(shown.view !== view ? 'none' : anchor > shown.anchor ? 'forward' : 'back');
+    setShown({ view, anchor });
+  }
 
   // Si carica sempre la settimana intera: passare da un giorno all'altro è immediato.
   const agenda = useStaffQuery(api.agenda.range, {
@@ -108,7 +118,7 @@ export default function AgendaScreen() {
               accessibilityRole="button"
               accessibilityLabel="Scegli un giorno dal calendario"
               onPress={() => setCalendarOpen(true)}
-              style={styles.title}
+              style={({ pressed }) => [styles.title, pressed ? styles.titlePressed : null]}
               testID="agenda-title">
               <AppText variant="overline" color={showsToday ? colors.accentText : colors.muted}>
                 {view === 'week'
@@ -116,21 +126,18 @@ export default function AgendaScreen() {
                   : `${capitalize(WEEKDAYS[weekdayOf(dateKey)])}${dateKey === today ? ' · oggi' : ''}`}
               </AppText>
               <View style={styles.titleDate}>
-                <AppText accessibilityRole="header" variant="title" numberOfLines={1}>
+                <AppText
+                  accessibilityRole="header"
+                  variant="title"
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  style={[styles.titleText, view === 'week' ? styles.titleWeek : null]}>
                   {view === 'week' ? formatWeekRange(weekStart) : formatDayMonth(dateKey)}
                 </AppText>
                 <ChevronDownIcon color={colors.faint} size={20} />
               </View>
             </Pressable>
-            {showsToday ? null : (
-              <Button
-                label="Oggi"
-                variant="secondary"
-                size="compact"
-                onPress={() => showAgendaDate(today)}
-                testID="agenda-today"
-              />
-            )}
             <IconButton
               icon={ChevronLeftIcon}
               label="Settimana precedente"
@@ -144,7 +151,21 @@ export default function AgendaScreen() {
               testID="agenda-next"
             />
           </View>
-          <Segmented options={VIEW_OPTIONS} value={view} onChange={setAgendaView} />
+          {/* «Oggi» sta accanto al selettore e non nella riga del titolo: lì toglierebbe spazio alla data. */}
+          <View style={styles.viewRow}>
+            <View style={styles.flex}>
+              <Segmented options={VIEW_OPTIONS} value={view} onChange={setAgendaView} />
+            </View>
+            {showsToday ? null : (
+              <Button
+                label="Oggi"
+                variant="secondary"
+                size="compact"
+                onPress={() => showAgendaDate(today)}
+                testID="agenda-today"
+              />
+            )}
+          </View>
           {view === 'day' ? (
             <WeekStrip
               weekStart={weekStart}
@@ -160,10 +181,14 @@ export default function AgendaScreen() {
       </View>
 
       {!loaded || window === null ? (
-        <Loading />
+        <View style={styles.flex}>
+          <View style={styles.inner}>
+            {view === 'day' ? <DayGridSkeleton /> : <WeekGridSkeleton />}
+          </View>
+        </View>
       ) : (
         <ScrollView ref={scroll} style={styles.flex} contentContainerStyle={styles.scrollContent}>
-          <View style={styles.inner}>
+          <SlideIn key={`${view}-${anchor}`} direction={direction} style={styles.inner}>
             {view === 'day' ? (
               <>
                 <DayGrid
@@ -206,22 +231,27 @@ export default function AgendaScreen() {
                 onPressAppointment={openAppointment}
               />
             )}
-          </View>
+          </SlideIn>
         </ScrollView>
       )}
 
-      <Pressable
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel="Nuovo appuntamento"
-        onPress={() => router.push({ pathname: '/appointment/new', params: { date: dateKey } })}
+        tooltip="Nuovo appuntamento"
+        onPress={() => {
+          haptics.tap();
+          router.push({ pathname: '/appointment/new', params: { date: dateKey } });
+        }}
+        pressedScale={0.9}
         testID="agenda-add"
-        style={({ pressed }) => [
+        style={({ pressed, hovered }) => [
           styles.fab,
           { right: fabRight },
-          pressed ? styles.fabPressed : null,
+          pressed || hovered ? styles.fabPressed : null,
         ]}>
         <PlusIcon color={colors.inkStrong} size={28} strokeWidth={2.25} />
-      </Pressable>
+      </PressableScale>
 
       <DateDialog
         visible={calendarOpen}
@@ -249,7 +279,12 @@ const styles = StyleSheet.create({
   },
   inner: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', gap: spacing.sm },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  viewRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   title: { flex: 1, minWidth: 0 },
+  titlePressed: { opacity: 0.6 },
+  titleText: { flexShrink: 1 },
+  // Una settimana a cavallo di due mesi è più lunga di un giorno: un corpo più piccolo.
+  titleWeek: { fontSize: 24, lineHeight: 36 },
   titleDate: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   scrollContent: { paddingBottom: 96 },
   hint: { textAlign: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
@@ -264,5 +299,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow,
   },
-  fabPressed: { backgroundColor: '#f05e10' },
+  fabPressed: { backgroundColor: colors.accentPressed },
 });

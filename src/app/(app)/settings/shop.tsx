@@ -2,12 +2,13 @@ import { useMutation } from 'convex/react';
 import { useState } from 'react';
 
 import { Button } from '@/components/button';
-import { Loading, Notice, useFeedback } from '@/components/feedback';
-import { TextField } from '@/components/fields';
+import { Notice, useFeedback } from '@/components/feedback';
+import { FormSkeleton, TextField } from '@/components/fields';
 import { goBack, Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { useBusy } from '@/lib/hooks';
 import type { Settings } from '@/lib/types';
 import { spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -17,8 +18,8 @@ export default function ShopScreen() {
   const settings = useStaffQuery(api.settings.get);
   if (settings === undefined) {
     return (
-      <Screen header={<ScreenHeader title="Dati del negozio" />} scroll={false}>
-        <Loading />
+      <Screen header={<ScreenHeader title="Dati del negozio" />}>
+        <FormSkeleton label="Carico i dati" />
       </Screen>
     );
   }
@@ -31,22 +32,20 @@ function ShopForm({ initial }: { initial: Settings }) {
   const [shopName, setShopName] = useState(initial.shopName);
   const [address, setAddress] = useState(initial.address);
   const [phone, setPhone] = useState(initial.phone ? formatPhone(initial.phone) : '');
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  async function save() {
-    setSaving(true);
-    setFailure(null);
-    try {
-      await updateSettings({ shopName, address, phone });
-      feedback.toast('Dati salvati');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const save = () =>
+    runSave(async () => {
+      setFailure(null);
+      try {
+        await updateSettings({ shopName, address, phone });
+        feedback.toast('Dati salvati');
+        goBack();
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
 
   return (
     <Screen

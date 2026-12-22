@@ -3,14 +3,15 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, IconButton } from '@/components/button';
-import { Loading, Notice, useFeedback } from '@/components/feedback';
-import { SwitchRow } from '@/components/fields';
+import { Notice, useFeedback } from '@/components/feedback';
+import { FormSkeleton, SwitchRow } from '@/components/fields';
 import { ChevronDownIcon, ChevronUpIcon, PlusIcon, TrashIcon } from '@/components/icons';
 import { goBack, Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { TimeField } from '@/components/time-field';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError, type Failure } from '@/lib/errors';
+import { reportError, type Failure } from '@/lib/errors';
+import { useBusy } from '@/lib/hooks';
 import { colors, radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
 import { DEFAULT_WEEKLY_HOURS } from '@shared/defaults';
@@ -57,8 +58,8 @@ export default function HoursScreen() {
   const settings = useStaffQuery(api.settings.get);
   if (settings === undefined) {
     return (
-      <Screen header={<ScreenHeader title="Orari di apertura" />} scroll={false}>
-        <Loading />
+      <Screen header={<ScreenHeader title="Orari di apertura" />}>
+        <FormSkeleton fields={6} label="Carico gli orari" />
       </Screen>
     );
   }
@@ -72,7 +73,7 @@ function HoursForm({ initial, slotStepMinutes }: { initial: WeeklyHours; slotSte
     initial.map((bands) => bands.map((band) => ({ start: band.start, end: band.end }))),
   );
   const [openDay, setOpenDay] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   const minuteStep = slotStepMinutes % 15 === 0 ? 15 : 5;
@@ -119,19 +120,17 @@ function HoursForm({ initial, slotStepMinutes }: { initial: WeeklyHours; slotSte
     feedback.toast('Orari copiati sugli altri giorni aperti');
   }
 
-  async function save() {
-    setSaving(true);
-    setFailure(null);
-    try {
-      await updateSettings({ weeklyHours: normalized });
-      feedback.toast('Orari salvati');
-      goBack();
-    } catch (error) {
-      setFailure(describeError(error));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const save = () =>
+    runSave(async () => {
+      setFailure(null);
+      try {
+        await updateSettings({ weeklyHours: normalized });
+        feedback.toast('Orari salvati');
+        goBack();
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
 
   return (
     <Screen
@@ -261,7 +260,7 @@ const styles = StyleSheet.create({
   content: { gap: spacing.md },
   day: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',

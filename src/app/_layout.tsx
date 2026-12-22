@@ -1,9 +1,4 @@
 import { ConvexBetterAuthProvider } from '@convex-dev/better-auth/react';
-import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
-import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
-import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
-import { SpaceGrotesk_500Medium } from '@expo-google-fonts/space-grotesk/500Medium';
-import { SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk/700Bold';
 import { useConvexAuth } from 'convex/react';
 import { useFonts } from 'expo-font';
 import { DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from 'expo-router';
@@ -19,7 +14,7 @@ import { SessionRecovery } from '@/components/session-recovery';
 import { authClient } from '@/lib/auth-client';
 import { isConfigured } from '@/lib/config';
 import { convex } from '@/lib/convex';
-import { colors } from '@/theme';
+import { colors, fontAssets } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
   // Succede se lo splash è già stato nascosto: non è un problema.
@@ -42,13 +37,7 @@ export function ErrorBoundary(props: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    SpaceGrotesk_500Medium,
-    SpaceGrotesk_700Bold,
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-  });
+  const [fontsLoaded, fontError] = useFonts(fontAssets);
   // Cambiare questa chiave rimonta il collegamento a Convex: serve a
   // ripartire quando la sessione c'è ma il collegamento si è perso.
   const [connectionKey, setConnectionKey] = useState(0);
@@ -82,7 +71,15 @@ function RootNavigator({ onReconnect }: { onReconnect: () => void }) {
   // riconosciuta: capita per un attimo dopo l'accesso, e più a lungo se manca
   // la rete proprio quando va rinnovata. Non è un'uscita: l'app resta aperta.
   const stalled = hasSession && !isAuthenticated && !isLoading;
-  const signedIn = isAuthenticated || stalled;
+  // Quando la sessione cambia restando dentro (password nuova, verifica in due
+  // passaggi attivata) Convex torna per un istante «in attesa» mentre la
+  // riconosce. In quell'istante vale la risposta di prima: altrimenti l'app
+  // mostrerebbe l'accesso e poi ripartirebbe dall'agenda, perdendo la schermata.
+  const [signedIn, setSignedIn] = useState(false);
+  const nextSignedIn = isLoading && hasSession ? signedIn : isAuthenticated || stalled;
+  if (nextSignedIn !== signedIn) {
+    setSignedIn(nextSignedIn);
+  }
 
   // Una volta mostrata, la navigazione non si smonta più: un ricaricamento
   // della sessione non deve far perdere la schermata in cui ci si trova.

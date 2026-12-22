@@ -7,9 +7,12 @@ import { useFeedback } from '@/components/feedback';
 import {
   CalendarClockIcon,
   ClockIcon,
+  HistoryIcon,
   LogOutIcon,
   ScissorsIcon,
+  ShieldCheckIcon,
   StoreIcon,
+  TrashIcon,
 } from '@/components/icons';
 import { Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
@@ -22,6 +25,8 @@ export default function SettingsScreen() {
   const me = useStaffQuery(api.me.get);
   const settings = useStaffQuery(api.settings.get);
   const services = useStaffQuery(api.services.list, {});
+  const trash = useStaffQuery(api.trash.list, {});
+  const twoFactor = Boolean(authClient.useSession().data?.user.twoFactorEnabled);
 
   async function signOut() {
     const confirmed = await feedback.confirm({
@@ -71,6 +76,44 @@ export default function SettingsScreen() {
             subtitle={settings?.shopName}
             onPress={() => router.push('/settings/shop')}
             testID="settings-shop"
+          />
+        </CardList>
+      </Section>
+
+      <Section title="Sicurezza e dati">
+        <CardList>
+          <ListRow
+            icon={ShieldCheckIcon}
+            title="Accesso e sicurezza"
+            subtitle={
+              twoFactor
+                ? 'Password e verifica in due passaggi'
+                : 'Password. Verifica in due passaggi non attiva'
+            }
+            onPress={() => router.push('/settings/security')}
+            testID="settings-security"
+          />
+          <ListRow
+            icon={TrashIcon}
+            title="Cestino"
+            subtitle={
+              trash === undefined
+                ? undefined
+                : trash.length === 0
+                  ? 'Vuoto'
+                  : trash.length === 1
+                    ? '1 scheda eliminata'
+                    : `${trash.length} schede eliminate`
+            }
+            onPress={() => router.push('/settings/trash')}
+            testID="settings-trash"
+          />
+          <ListRow
+            icon={HistoryIcon}
+            title="Registro delle attività"
+            subtitle="Accessi e modifiche dell’ultimo anno"
+            onPress={() => router.push('/settings/activity')}
+            testID="settings-activity"
           />
         </CardList>
       </Section>

@@ -3,12 +3,12 @@ import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { Button, IconButton } from '@/components/button';
-import { CardList, ListRow } from '@/components/card';
-import { EmptyState, Loading, useFeedback } from '@/components/feedback';
+import { CardList, CardListSkeleton, ListRow } from '@/components/card';
+import { EmptyState, useFeedback } from '@/components/feedback';
 import { CalendarOffIcon, ClockIcon, TrashIcon } from '@/components/icons';
 import { Screen, ScreenHeader, Section } from '@/components/screen';
 import { useStaffQuery } from '@/lib/convex';
-import { describeError } from '@/lib/errors';
+import { reportError } from '@/lib/errors';
 import { useNow } from '@/lib/now';
 import type { AgendaBlock } from '@/lib/types';
 import { colors, spacing } from '@/theme';
@@ -36,20 +36,30 @@ export default function BlocksScreen() {
   // Dall'inizio di oggi: l'argomento resta fermo per tutta la giornata.
   const blocks = useStaffQuery(api.blocks.list, { from: dayBounds(dateKeyOf(now)).start });
   const removeBlock = useMutation(api.blocks.remove);
+  const createBlock = useMutation(api.blocks.create);
 
+  const fail = (error: unknown) => feedback.toast(reportError(error).message, { tone: 'error' });
+
+  /** Toglie la chiusura subito: «Annulla» la rimette com'era, senza toccare gli appuntamenti. */
   async function remove(block: AgendaBlock) {
-    const confirmed = await feedback.confirm({
-      title: 'Togliere questa chiusura?',
-      message: `${describeBlock(block)}. L’orario torna prenotabile. Gli appuntamenti disdetti non tornano da soli.`,
-      confirmLabel: 'Togli',
-      destructive: true,
-    });
-    if (!confirmed) return;
     try {
       await removeBlock({ id: block._id });
-      feedback.toast('Chiusura tolta');
+      feedback.toast('Chiusura tolta: l’orario torna libero', {
+        action: {
+          label: 'Annulla',
+          onPress: () => {
+            createBlock({
+              start: block.start,
+              end: block.end,
+              allDay: block.allDay,
+              reason: block.reason,
+              cancelAppointments: false,
+            }).then(() => feedback.toast('Chiusura rimessa'), fail);
+          },
+        },
+      });
     } catch (error) {
-      feedback.toast(describeError(error).message);
+      fail(error);
     }
   }
 
@@ -73,7 +83,7 @@ export default function BlocksScreen() {
       </View>
 
       {blocks === undefined ? (
-        <Loading />
+        <CardListSkeleton rows={3} label="Carico le chiusure" />
       ) : blocks.length === 0 ? (
         <EmptyState
           icon={CalendarOffIcon}

@@ -1,5 +1,6 @@
 import { expoClient } from '@better-auth/expo/client';
 import { convexClient, crossDomainClient } from '@convex-dev/better-auth/client/plugins';
+import { twoFactorClient } from 'better-auth/client/plugins';
 import { createAuthClient } from 'better-auth/react';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
@@ -20,6 +21,8 @@ export const authClient = createAuthClient({
   baseURL: convexSiteUrl,
   plugins: [
     convexClient(),
+    // Verifica in due passaggi: il secondo passo è gestito da src/app/sign-in.tsx.
+    twoFactorClient(),
     ...(Platform.OS === 'web'
       ? [crossDomainClient()]
       : [expoClient({ scheme, storagePrefix: scheme, storage: SecureStore })]),

@@ -10,7 +10,8 @@ import { components, internal } from './_generated/api';
 import type { DataModel } from './_generated/dataModel';
 import { env } from './_generated/server';
 import authConfig from './auth.config';
-import { MIN_PASSWORD_LENGTH, passwordProblem } from './lib/passwords';
+import { MIN_PASSWORD_LENGTH } from '../shared/defaults';
+import { passwordProblem } from './lib/passwords';
 import { emailKey } from './signInGuard';
 
 /** Lo `scheme` dichiarato in app.json: è l'origine delle richieste dell'app installata. */
@@ -171,7 +172,12 @@ export const createAuthOptions = (
       expo(),
       convex({ authConfig }),
       // Codice a tempo dell'app di autenticazione, più i codici di riserva.
-      twoFactor({ issuer: TWO_FACTOR_ISSUER }),
+      // Dopo 5 codici sbagliati di seguito il secondo passo si sospende per
+      // 15 minuti: la stessa regola delle password (signInGuard.ts).
+      twoFactor({
+        issuer: TWO_FACTOR_ISSUER,
+        accountLockout: { maxFailedAttempts: 5, durationSeconds: 15 * 60 },
+      }),
       // La versione web gira su un dominio diverso da quello di Convex.
       ...(siteUrl ? [crossDomain({ siteUrl })] : []),
     ],

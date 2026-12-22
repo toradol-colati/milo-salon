@@ -89,7 +89,7 @@ export function TimeField({
 const styles = StyleSheet.create({
   field: {
     backgroundColor: colors.surface,
-    borderRadius: radius.md,
+    borderRadius: radius.control,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',

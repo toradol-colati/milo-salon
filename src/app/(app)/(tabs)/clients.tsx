@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 
 import { IconButton } from '@/components/button';
-import { Badge, ListRow } from '@/components/card';
+import { Badge, CardListSkeleton, ListRow } from '@/components/card';
 import { ScreenTop } from '@/components/connection-notice';
-import { EmptyState, Loading } from '@/components/feedback';
+import { EmptyState } from '@/components/feedback';
 import { TextField } from '@/components/fields';
 import { SearchIcon, UserPlusIcon, UsersIcon } from '@/components/icons';
 import { AppText } from '@/components/text';
@@ -64,7 +64,9 @@ export default function ClientsScreen() {
       </View>
 
       {clients === undefined ? (
-        <Loading />
+        <View style={styles.list}>
+          <CardListSkeleton rows={8} label="Carico la rubrica" />
+        </View>
       ) : (
         <FlatList
           data={clients}
@@ -144,11 +146,11 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     overflow: 'hidden',
   },
-  rowFirst: { borderTopWidth: 1, borderTopLeftRadius: radius.md, borderTopRightRadius: radius.md },
+  rowFirst: { borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
   rowLast: {
     borderBottomWidth: 1,
-    borderBottomLeftRadius: radius.md,
-    borderBottomRightRadius: radius.md,
+    borderBottomLeftRadius: radius.card,
+    borderBottomRightRadius: radius.card,
   },
   separator: {
     height: StyleSheet.hairlineWidth,
