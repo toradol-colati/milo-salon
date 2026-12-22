@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { ConnectionNoticeProvider } from '@/components/connection-notice';
 import { ErrorScreen } from '@/components/error-screen';
 import { FeedbackProvider, Loading } from '@/components/feedback';
 import { SessionRecovery } from '@/components/session-recovery';
@@ -63,7 +64,9 @@ export default function RootLayout() {
     <ConvexBetterAuthProvider key={connectionKey} client={convex} authClient={authClient}>
       <ThemeProvider value={navigationTheme}>
         <FeedbackProvider>
-          <RootNavigator onReconnect={() => setConnectionKey((key) => key + 1)} />
+          <ConnectionNoticeProvider>
+            <RootNavigator onReconnect={() => setConnectionKey((key) => key + 1)} />
+          </ConnectionNoticeProvider>
           <StatusBar style="dark" />
         </FeedbackProvider>
       </ThemeProvider>

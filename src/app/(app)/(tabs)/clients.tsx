@@ -1,10 +1,10 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { IconButton } from '@/components/button';
 import { Badge, ListRow } from '@/components/card';
+import { ScreenTop } from '@/components/connection-notice';
 import { EmptyState, Loading } from '@/components/feedback';
 import { TextField } from '@/components/fields';
 import { SearchIcon, UserPlusIcon, UsersIcon } from '@/components/icons';
@@ -18,14 +18,14 @@ import { CLIENT_LIST_LIMIT } from '@shared/defaults';
 import { formatPhone } from '@shared/phone';
 
 export default function ClientsScreen() {
-  const insets = useSafeAreaInsets();
   const [text, setText] = useState('');
   const search = useDebounced(text.trim(), 200);
   const clients = useStaffQuery(api.clients.list, { search });
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+      <ScreenTop />
+      <View style={styles.header}>
         <View style={styles.inner}>
           <View style={styles.titleRow}>
             <AppText accessibilityRole="header" variant="title" style={styles.flex}>
@@ -115,7 +115,7 @@ function Separator() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: colors.background },
-  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+  header: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
   inner: { width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center', gap: spacing.md },
   titleRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52 },
   list: {

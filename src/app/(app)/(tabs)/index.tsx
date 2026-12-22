@@ -1,12 +1,12 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { DayGrid, dayGridOffset } from '@/components/agenda/day-grid';
 import { WeekGrid, WeekHeader } from '@/components/agenda/week-grid';
 import { WeekStrip } from '@/components/agenda/week-strip';
 import { Button, IconButton } from '@/components/button';
+import { ScreenTop } from '@/components/connection-notice';
 import { DateDialog } from '@/components/date-dialog';
 import { Loading } from '@/components/feedback';
 import { Segmented } from '@/components/fields';
@@ -36,7 +36,7 @@ const VIEW_OPTIONS: { value: AgendaView; label: string }[] = [
 ];
 
 export default function AgendaScreen() {
-  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const now = useNow();
   const today = dateKeyOf(now);
   const nowMinutes = toShopTime(now).minutes;
@@ -91,13 +91,17 @@ export default function AgendaScreen() {
   const dayBlocks = (agenda?.blocks ?? []).filter((block) => overlaps(block, day));
   const showsToday = view === 'day' ? dateKey === today : weekStart === startOfWeek(today);
 
+  // Su schermi larghi il pulsante resta accanto alla colonna dell'agenda, non nell'angolo della finestra.
+  const fabRight = Math.max(0, (windowWidth - MAX_CONTENT_WIDTH) / 2) + spacing.lg;
+
   const openAppointment = (id: string) =>
     router.push({ pathname: '/appointment/[id]', params: { id } });
   const openDay = (target: DateKey) => showAgendaDate(target, 'day');
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+      <ScreenTop />
+      <View style={styles.header}>
         <View style={styles.inner}>
           <View style={styles.titleRow}>
             <Pressable
@@ -211,7 +215,11 @@ export default function AgendaScreen() {
         accessibilityLabel="Nuovo appuntamento"
         onPress={() => router.push({ pathname: '/appointment/new', params: { date: dateKey } })}
         testID="agenda-add"
-        style={({ pressed }) => [styles.fab, pressed ? styles.fabPressed : null]}>
+        style={({ pressed }) => [
+          styles.fab,
+          { right: fabRight },
+          pressed ? styles.fabPressed : null,
+        ]}>
         <PlusIcon color={colors.inkStrong} size={28} strokeWidth={2.25} />
       </Pressable>
 
@@ -234,6 +242,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   header: {
     paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
@@ -246,7 +255,6 @@ const styles = StyleSheet.create({
   hint: { textAlign: 'center', paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
   fab: {
     position: 'absolute',
-    right: spacing.lg,
     bottom: spacing.lg,
     width: 60,
     height: 60,

@@ -1,9 +1,7 @@
 import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -15,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, MAX_CONTENT_WIDTH, spacing } from '@/theme';
 
 import { IconButton } from './button';
+import { ScreenTop } from './connection-notice';
 import { ChevronLeftIcon, XIcon } from './icons';
 import { AppText } from './text';
 
@@ -36,11 +35,9 @@ type HeaderProps = {
 };
 
 export function ScreenHeader({ title, subtitle, leading = 'back', right }: HeaderProps) {
-  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-      {/* Su iPhone i moduli si aprono come foglio sopra uno sfondo scuro: lì l'orologio deve essere chiaro. */}
-      {leading === 'close' && Platform.OS === 'ios' ? <StatusBar style="light" /> : null}
+    <View style={styles.header}>
+      <ScreenTop />
       <View style={styles.headerInner}>
         {leading === 'none' ? null : (
           <IconButton
@@ -151,15 +148,17 @@ export function Section({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: colors.background },
-  header: { backgroundColor: colors.background, paddingHorizontal: spacing.lg },
+  header: { backgroundColor: colors.background },
   headerInner: {
     width: '100%',
-    maxWidth: MAX_CONTENT_WIDTH,
+    maxWidth: MAX_CONTENT_WIDTH + spacing.lg * 2,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 52,
+    minHeight: 60,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.sm,
   },
   headerLeading: { marginLeft: -spacing.sm },
