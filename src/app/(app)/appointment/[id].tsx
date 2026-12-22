@@ -1,7 +1,7 @@
 import { useMutation } from 'convex/react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Badge, Card, CardList, ListRow } from '@/components/card';
@@ -18,6 +18,7 @@ import {
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { countNoShows, STATUS } from '@/lib/appointments';
+import { callPhone } from '@/lib/call';
 import { useStaffQuery } from '@/lib/convex';
 import { describeError, type Failure } from '@/lib/errors';
 import { useNow } from '@/lib/now';
@@ -170,7 +171,10 @@ export default function AppointmentScreen() {
               icon={PhoneIcon}
               title={formatPhone(client.phone)}
               subtitle="Tocca per chiamare"
-              onPress={() => void Linking.openURL(`tel:${client.phone}`)}
+              onPress={() =>
+                void callPhone(client.phone).then((ok) => {
+                  if (!ok) feedback.toast('Da questo dispositivo non si può telefonare.');
+                })}
               testID="appointment-call"
             />
           ) : null}

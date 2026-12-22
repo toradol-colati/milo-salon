@@ -1,7 +1,7 @@
 import { useMutation } from 'convex/react';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { MonthCalendar, type DateRange } from '@/components/calendar';
@@ -14,6 +14,7 @@ import { AppText } from '@/components/text';
 import { TimeField } from '@/components/time-field';
 import { showAgendaDate } from '@/lib/agenda-store';
 import { countAppointments } from '@/lib/appointments';
+import { callPhone } from '@/lib/call';
 import { useStaffQuery } from '@/lib/convex';
 import { describeError, type Failure } from '@/lib/errors';
 import { useNow } from '@/lib/now';
@@ -229,7 +230,7 @@ export default function NewBlockScreen() {
                 right={<View />}
                 onPress={
                   appointment.clientPhone
-                    ? () => void Linking.openURL(`tel:${appointment.clientPhone}`)
+                    ? () => void callPhone(appointment.clientPhone)
                     : undefined
                 }
               />
