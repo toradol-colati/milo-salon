@@ -1,7 +1,7 @@
 /**
  * Il giro completo dell'app nel browser, in fila: accesso, agenda, clienti,
- * cestino, appuntamenti, registro, verifica in due passaggi. Ogni prova usa
- * un cliente creato apposta e lo cancella alla fine.
+ * cestino, appuntamenti, registro, verifica in due passaggi, due dispositivi.
+ * Ogni prova usa un cliente creato apposta e lo cancella alla fine.
  *
  * Servono E2E_EMAIL ed E2E_PASSWORD di un account di prova: mai quello vero
  * di Milo, perché qui la verifica in due passaggi viene accesa e spenta.
@@ -255,4 +255,38 @@ test('verifica in due passaggi: si attiva, serve per rientrare, si disattiva', a
   await hold(page.getByTestId('two-factor-disable'));
   await expect(toast()).toContainText('disattivata');
   await expect(page.getByTestId('security-two-factor')).toContainText('Non attiva');
+});
+
+test('due dispositivi: quello scollegato torna subito all’accesso, e sa perché', async ({ browser }) => {
+  // Un secondo dispositivo entra e resta sulla rubrica, con i dati dei clienti a schermo.
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.getByTestId('sign-in-email').fill(EMAIL);
+  await other.getByTestId('sign-in-password').fill(PASSWORD);
+  await other.getByTestId('sign-in-submit').click();
+  await expect(other.getByTestId('agenda-title')).toBeVisible({ timeout: 20_000 });
+  await other.getByTestId('tab-clients').click();
+  await expect(other.getByTestId('clients-search')).toBeVisible();
+
+  // Il primo lo scollega.
+  await home();
+  await tap('tab-settings');
+  await tap('settings-security');
+  await hold(page.getByTestId('security-revoke'));
+  await expect(toast()).toContainText('scollegati');
+
+  // L'altro si ritrova fuori senza aver toccato nulla.
+  await expect(other.getByText('Questo dispositivo è stato scollegato')).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(other.getByTestId('sign-in-email')).toBeVisible();
+  await expect(other.getByTestId('clients-search')).toBeHidden();
+  await other.screenshot({ path: 'e2e/.results/schermate/16-scollegato.png' });
+  await context.close();
+
+  // Il primo continua a lavorare.
+  await home();
+  await tap('tab-clients');
+  await expect(page.getByTestId('clients-search')).toBeVisible();
 });

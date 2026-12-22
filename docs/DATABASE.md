@@ -59,7 +59,7 @@ Un solo documento: dati del negozio, orari, regole. Se manca, il server usa i va
 
 Indici `by_phone`, `by_searchText`, più l'indice di ricerca `search` su `searchText`.
 
-La rubrica mostra i primi 200 clienti in ordine alfabetico; oltre, si usa la ricerca (30 risultati). Se cambia il modo di calcolare `searchText`, le schede già salvate si aggiornano con `npx convex run setup:reindexClients`.
+La rubrica arriva a pagine di 40 schede, in ordine alfabetico o per ricerca, e ne carica altre scorrendo. Se cambia il modo di calcolare `searchText`, le schede già salvate si aggiornano con `npx convex run setup:reindexClients`.
 
 ### `appointments`
 
@@ -98,15 +98,56 @@ Periodi in cui non si prende nessuno.
 
 Indice `by_end`: l'elenco delle chiusure mostra quelle non ancora finite.
 
+### `trash`
+
+Il cestino: una scheda eliminata con i suoi appuntamenti, in un documento solo.
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `clientId` | testo | L'identificativo che la scheda aveva in `clients`: lo usa il registro |
+| `deletedAt` | istante | Dopo 30 giorni (`TRASH_DAYS`) il documento viene cancellato da solo |
+| `client` | oggetto | Nome, telefono, email, note, assenze |
+| `appointments` | elenco | Gli appuntamenti com'erano, al massimo 1000 |
+
+Indici `by_deletedAt` (scadenza) e `by_clientId` (registro). Riprendendo una scheda, un appuntamento futuro il cui orario nel frattempo è stato dato a un altro torna come disdetto. Se il suo numero di telefono adesso è di un'altra scheda, il server rifiuta e dice quale.
+
+### `auditLog`
+
+Il registro delle attività. Il momento è `_creationTime`.
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `actor` | testo | Il nome di chi ha agito; `Sistema` per le pulizie automatiche e le sospensioni |
+| `action` | testo | Per esempio `appointment.move`, `client.trash`, `auth.sign_in`. L'elenco è in `convex/lib/audit.ts` |
+| `clientId` | testo, facoltativo | Il cliente coinvolto. Il nome non si salva: si legge dalla scheda quando si mostra il registro |
+| `details` | oggetto, facoltativo | Orari, stati, nomi dei campi cambiati. Mai nomi, telefoni o testi scritti a mano |
+
+Indice `by_clientId`. Le righe si cancellano da sole dopo 365 giorni.
+
+### `signInFailures`
+
+I tentativi di accesso sbagliati, per la sospensione dopo 5 errori (`convex/signInGuard.ts`).
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `key` | testo | Impronta SHA-256 dell'email: l'email in chiaro non si salva |
+| `count`, `since` | numero, istante | Errori della serie in corso e quando è cominciata |
+| `lockedUntil` | istante, facoltativo | Fino a quando l'accesso è sospeso |
+| `notified` | vero/falso, facoltativo | La sospensione è già nel registro |
+| `updatedAt` | istante | Dopo un giorno senza novità la riga viene cancellata |
+
+Indici `by_key` e `by_updatedAt`.
+
 ### Tabelle dell'accesso
 
-Utenti, sessioni, password (solo l'hash, mai in chiaro) e limiti sui tentativi stanno in tabelle separate, gestite dal componente Better Auth di Convex (`user`, `session`, `account`, `verification`, `jwks`, `rateLimit`). Il codice dell'app non le legge e non le scrive direttamente: ci passa solo attraverso Better Auth.
+Utenti, sessioni, password (solo l'hash, mai in chiaro), chiavi della verifica in due passaggi (cifrate) e limiti sui tentativi stanno in tabelle separate, gestite dal componente Better Auth di Convex (`user`, `session`, `account`, `verification`, `twoFactor`, `jwks`, `rateLimit`). Il codice dell'app non le legge e non le scrive direttamente: ci passa solo attraverso Better Auth.
 
 ## Regole che il server fa rispettare
 
 - Due appuntamenti che occupano l'orario non si sovrappongono mai.
 - Un appuntamento dura al massimo 8 ore.
-- Cancellare un cliente cancella anche tutti i suoi appuntamenti.
+- Eliminare un cliente lo sposta nel cestino con tutti i suoi appuntamenti: in agenda e in rubrica non c'è più, per 30 giorni si può riprendere.
+- Ogni modifica scrive una riga nel registro, nella stessa transazione.
 - Il contatore delle assenze segue lo stato degli appuntamenti: sale segnando «non presentato», scende se si torna indietro.
 - Ogni testo ha una lunghezza massima e ogni numero un intervallo ammesso; i controlli sono nelle singole funzioni.
 
@@ -115,9 +156,15 @@ Utenti, sessioni, password (solo l'hash, mai in chiaro) e limiti sui tentativi s
 - L'agenda legge al massimo 62 giorni per volta (l'app ne chiede 7).
 - L'elenco delle chiusure mostra le prime 200 non finite.
 - Lo storico nella scheda del cliente mostra gli ultimi 50 appuntamenti.
-- `reindexClients` e la cancellazione di un cliente lavorano in una volta sola: vanno bene fino a qualche migliaio di documenti.
+- `reindexClients` lavora in una volta sola: va bene fino a qualche migliaio di schede.
+- Una scheda si può eliminare o esportare finché ha al massimo 1000 appuntamenti.
+- Il cestino mostra le 100 schede eliminate più di recente.
 
 Sono misure larghe per un negozio con un solo operatore; se servisse di più si passa alla paginazione.
+
+## Pulizie automatiche
+
+`convex/crons.ts` lancia ogni notte, alle 2 UTC, tre funzioni: svuota dal cestino le schede più vecchie di 30 giorni, toglie dal registro le righe più vecchie di 365 giorni, dimentica i tentativi di accesso fermi da più di un giorno.
 
 ## Dati di esempio
 

@@ -1,12 +1,10 @@
-import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SERVICES, DEFAULT_SETTINGS } from '../shared/defaults';
 import { isWithinOpening, overlaps } from '../shared/slots';
 import { dateKeyOf, weekdayOf } from '../shared/time';
 import { api, internal } from './_generated/api';
-import schema from './schema';
-import { at, FIRST_PAGE, modules } from './test.setup';
+import { at, FIRST_PAGE, newDatabase, signIn } from './test.setup';
 
 describe('setup', () => {
   beforeEach(() => {
@@ -20,7 +18,7 @@ describe('setup', () => {
   });
 
   it('seed crea impostazioni e servizi una volta sola', async () => {
-    const t = convexTest(schema, modules);
+    const t = newDatabase();
     await t.mutation(internal.setup.seed, {});
     await t.mutation(internal.setup.seed, {});
     const data = await t.run(async (ctx) => ({
@@ -35,21 +33,20 @@ describe('setup', () => {
   });
 
   it('grantStaff abilita un account, senza doppioni', async () => {
-    const t = convexTest(schema, modules);
-    const milo = t.withIdentity({ subject: 'user-1' });
+    const t = newDatabase();
+    const milo = await signIn(t, { subject: 'user-1' });
     expect(await milo.query(api.me.get, {})).toMatchObject({ isStaff: false });
     await t.mutation(internal.setup.grantStaff, { userId: 'user-1', name: 'Milo' });
     await t.mutation(internal.setup.grantStaff, { userId: 'user-1', name: 'Milo' });
     expect(await milo.query(api.me.get, {})).toMatchObject({ isStaff: true, name: 'Milo' });
     expect(await t.run(async (ctx) => await ctx.db.query('staff').collect())).toHaveLength(1);
     // Un altro account resta fuori.
-    expect(await t.withIdentity({ subject: 'user-2' }).query(api.me.get, {})).toMatchObject({
-      isStaff: false,
-    });
+    const other = await signIn(t, { subject: 'user-2' });
+    expect(await other.query(api.me.get, {})).toMatchObject({ isStaff: false });
   });
 
   it('seedDemo riempie due settimane senza sovrapposizioni e dentro l’orario', async () => {
-    const t = convexTest(schema, modules);
+    const t = newDatabase();
     const message = await t.mutation(internal.setup.seedDemo, {});
     expect(message).toMatch(/^Creati 10 clienti e \d+ appuntamenti di esempio\.$/);
 
@@ -77,7 +74,7 @@ describe('setup', () => {
   });
 
   it('seedDemo si rifiuta di mescolarsi a dati veri', async () => {
-    const t = convexTest(schema, modules);
+    const t = newDatabase();
     await t.run(async (ctx) => {
       await ctx.db.insert('clients', {
         name: 'Cliente vero',
@@ -91,9 +88,9 @@ describe('setup', () => {
   });
 
   it('reindexClients rende trovabili le schede salvate col vecchio testo di ricerca', async () => {
-    const t = convexTest(schema, modules);
+    const t = newDatabase();
     await t.mutation(internal.setup.grantStaff, { userId: 'user-1', name: 'Milo' });
-    const milo = t.withIdentity({ subject: 'user-1' });
+    const milo = await signIn(t, { subject: 'user-1' });
     await t.run(async (ctx) => {
       // Come veniva salvata una scheda prima che si potesse cercare dalle ultime cifre.
       await ctx.db.insert('clients', {

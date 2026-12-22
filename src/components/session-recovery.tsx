@@ -1,7 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
 
-import { authClient } from '@/lib/auth-client';
+import {
+  checkSession,
+  isChangingSession,
+  setEndedElsewhere,
+  signOut,
+} from '@/lib/auth-client';
 import { colors, spacing } from '@/theme';
 
 import { Button } from './button';
@@ -11,19 +16,48 @@ import { AppText } from './text';
 const GRACE_MS = 4000;
 const RETRY_MS = 6000;
 
-type SessionCheck = 'valid' | 'invalid' | 'unreachable';
+/** Ogni quanto si ricontrolla, finché il server continua a non riconoscere la sessione. */
+const REFUSAL_RETRY_MS = 2000;
+/** Dopo quante risposte «la sessione vale» di fila si rifà il collegamento a Convex. */
+const REFUSAL_RECONNECT_AFTER = 3;
 
-async function checkSession(): Promise<SessionCheck> {
-  try {
-    const result = await authClient.getSession();
-    if (result.error) {
-      // Il server ha risposto che la sessione non vale più (password cambiata, scadenza).
-      return result.error.status === 401 || result.error.status === 403 ? 'invalid' : 'unreachable';
-    }
-    return result.data?.session ? 'valid' : 'invalid';
-  } catch {
-    return 'unreachable';
-  }
+/**
+ * Il server ha smesso di riconoscere la sessione mentre l'app era aperta:
+ * questo dispositivo è stato scollegato da un altro, oppure la password è
+ * stata reimpostata. Si chiede conferma a Better Auth e, se è così, la
+ * sessione si chiude anche qui: l'app torna subito alla schermata di accesso.
+ */
+export function useSessionRefusal(refused: boolean, onReconnect: () => void) {
+  const reconnect = useEffectEvent(onReconnect);
+  useEffect(() => {
+    if (!refused) return;
+    let active = true;
+    let stillValid = 0;
+    const verify = async () => {
+      // È questo dispositivo che sta cambiando sessione, non un altro che lo scollega.
+      if (isChangingSession()) return;
+      const outcome = await checkSession();
+      if (!active || isChangingSession()) return;
+      if (outcome === 'invalid') {
+        setEndedElsewhere(true);
+        await signOut();
+      } else if (outcome === 'valid') {
+        // La sessione vale ma Convex ne sta ancora usando una vecchia: di
+        // norma si aggiorna da solo, altrimenti si rifà il collegamento.
+        stillValid += 1;
+        if (stillValid >= REFUSAL_RECONNECT_AFTER) {
+          stillValid = 0;
+          reconnect();
+        }
+      }
+    };
+    void verify();
+    const retry = setInterval(() => void verify(), REFUSAL_RETRY_MS);
+    return () => {
+      active = false;
+      clearInterval(retry);
+    };
+  }, [refused]);
 }
 
 /**
@@ -58,7 +92,7 @@ function Recovery({ onReconnect }: { onReconnect: () => void }) {
       if (outcome === 'valid') {
         onReconnect();
       } else if (outcome === 'invalid') {
-        await authClient.signOut().catch(() => undefined);
+        await signOut();
       }
     } finally {
       busy.current = false;
@@ -101,7 +135,7 @@ function Recovery({ onReconnect }: { onReconnect: () => void }) {
         <Button
           label="Esci dall’account"
           variant="ghost"
-          onPress={() => void authClient.signOut().catch(() => undefined)}
+          onPress={() => void signOut()}
         />
       </View>
     </View>

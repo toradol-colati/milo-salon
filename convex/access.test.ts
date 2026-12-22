@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { at, expectAppError, FIRST_PAGE, modules, MONDAY, setupShop } from './test.setup';
+import {
+  at,
+  closeSession,
+  expectAppError,
+  FIRST_PAGE,
+  modules,
+  MONDAY,
+  openSession,
+  setupShop,
+} from './test.setup';
 
 type Shop = Awaited<ReturnType<typeof setupShop>>;
 type AnyQuery = FunctionReference<'query', 'public', any, any>;
@@ -112,6 +121,36 @@ describe('controllo degli accessi', () => {
       await expectAppError(shop.stranger.mutation(reference, args), 'FORBIDDEN');
     }
     expect(await snapshot(shop)).toEqual(before);
+  });
+
+  it('una sessione chiusa non legge e non scrive più, anche se il gettone non è scaduto', async () => {
+    const shop = await setupShop();
+    const { queries, mutations } = await protectedCalls(shop);
+    // Un secondo dispositivo di Milo, poi scollegato dal primo.
+    const sessionId = await openSession(shop.t, 'user-milo');
+    const phone = shop.t.withIdentity({ subject: 'user-milo', name: 'Milo', sessionId });
+    expect(await phone.query(api.me.get, {})).toMatchObject({ isStaff: true });
+    await closeSession(shop.t, sessionId);
+
+    const before = await snapshot(shop);
+    for (const [reference, args] of queries) {
+      await expectAppError(phone.query(reference, args), 'UNAUTHENTICATED');
+    }
+    for (const [reference, args] of mutations) {
+      await expectAppError(phone.mutation(reference, args), 'UNAUTHENTICATED');
+    }
+    expect(await snapshot(shop)).toEqual(before);
+    expect(await phone.query(api.me.get, {})).toBeNull();
+    // Il dispositivo rimasto collegato continua a lavorare.
+    expect(await shop.milo.query(api.me.get, {})).toMatchObject({ isStaff: true });
+  });
+
+  it('un gettone che non nomina una sessione non passa', async () => {
+    const shop = await setupShop();
+    const noSession = shop.t.withIdentity({ subject: 'user-milo', name: 'Milo' });
+    await expectAppError(noSession.query(api.settings.get, {}), 'UNAUTHENTICATED');
+    await expectAppError(noSession.mutation(api.clients.create, { name: 'Intruso' }), 'UNAUTHENTICATED');
+    expect(await noSession.query(api.me.get, {})).toBeNull();
   });
 
   it('le stesse chiamate riescono a chi lavora in negozio', async () => {

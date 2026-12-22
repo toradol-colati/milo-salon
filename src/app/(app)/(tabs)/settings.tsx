@@ -16,7 +16,7 @@ import {
 } from '@/components/icons';
 import { Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { authClient } from '@/lib/auth-client';
+import { authClient, signOut as signOutHere } from '@/lib/auth-client';
 import { useStaffQuery } from '@/lib/convex';
 import { api } from '@convex/_generated/api';
 
@@ -35,7 +35,7 @@ export default function SettingsScreen() {
       confirmLabel: 'Esci',
     });
     if (confirmed) {
-      await authClient.signOut().catch(() => undefined);
+      await signOutHere();
     }
   }
 

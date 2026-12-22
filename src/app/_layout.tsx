@@ -10,10 +10,10 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ConnectionNoticeProvider } from '@/components/connection-notice';
 import { ErrorScreen } from '@/components/error-screen';
 import { FeedbackProvider, Loading } from '@/components/feedback';
-import { SessionRecovery } from '@/components/session-recovery';
-import { authClient } from '@/lib/auth-client';
+import { SessionRecovery, useSessionRefusal } from '@/components/session-recovery';
+import { authClient, setEndedElsewhere } from '@/lib/auth-client';
 import { isConfigured } from '@/lib/config';
-import { convex } from '@/lib/convex';
+import { convex, useMe } from '@/lib/convex';
 import { colors, fontAssets } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
@@ -80,6 +80,13 @@ function RootNavigator({ onReconnect }: { onReconnect: () => void }) {
   if (nextSignedIn !== signedIn) {
     setSignedIn(nextSignedIn);
   }
+  // `null` è la risposta del server a una sessione chiusa da fuori: un altro
+  // dispositivo ha scollegato questo, o la password è stata reimpostata.
+  useSessionRefusal(useMe() === null, onReconnect);
+  useEffect(() => {
+    // Rientrati, l'avviso «sei stato scollegato» ha fatto il suo lavoro.
+    if (isAuthenticated) setEndedElsewhere(false);
+  }, [isAuthenticated]);
 
   // Una volta mostrata, la navigazione non si smonta più: un ricaricamento
   // della sessione non deve far perdere la schermata in cui ci si trova.

@@ -8,6 +8,8 @@ import {
 } from 'convex/react';
 import type { FunctionReference, FunctionReturnType, OptionalRestArgs } from 'convex/server';
 
+import { api } from '@convex/_generated/api';
+
 import { convexUrl } from './config';
 
 /**
@@ -44,28 +46,50 @@ export const convex =
       });
 
 /**
- * Come `useQuery`, ma resta in attesa quando non c'è una sessione. Nel momento
- * in cui Milo esce le schermate sono ancora montate per un istante: senza
- * questo le loro query partirebbero senza identità e darebbero errore.
+ * Chi è collegato, secondo il server: `undefined` mentre arriva la risposta,
+ * `null` se la sessione non c'è o è stata chiusa (da un altro dispositivo, o
+ * reimpostando la password).
+ */
+export function useMe() {
+  const { isAuthenticated } = useConvexAuth();
+  return useQuery(api.me.get, isAuthenticated ? {} : 'skip');
+}
+
+/**
+ * Vero quando c'è una sessione e il server la riconosce. Se la sessione viene
+ * chiusa mentre l'app è aperta, Convex consegna nello stesso istante il `null`
+ * di `me:get` e il rifiuto di tutte le altre query: fermandole qui, le
+ * schermate restano in attesa invece di mostrare un errore, finché l'app non
+ * torna alla schermata di accesso o riceve la sessione nuova.
+ */
+function useOpenSession(): boolean {
+  const { isAuthenticated } = useConvexAuth();
+  return useMe() !== null && isAuthenticated;
+}
+
+/**
+ * Come `useQuery`, ma resta in attesa quando non c'è una sessione aperta. Nel
+ * momento in cui Milo esce le schermate sono ancora montate per un istante:
+ * senza questo le loro query partirebbero senza identità e darebbero errore.
  */
 export function useStaffQuery<Query extends FunctionReference<'query'>>(
   query: Query,
   ...args: OptionalRestArgs<Query> | ['skip']
 ): FunctionReturnType<Query> | undefined {
-  const { isAuthenticated } = useConvexAuth();
-  const queryArgs = args[0] === 'skip' || !isAuthenticated ? 'skip' : (args[0] ?? {});
+  const open = useOpenSession();
+  const queryArgs = args[0] === 'skip' || !open ? 'skip' : (args[0] ?? {});
   return useQuery(query, queryArgs as never);
 }
 
 /**
  * Un elenco che arriva a pagine (rubrica, registro): `results` cresce chiamando
- * `loadMore`. Come `useStaffQuery`, resta in attesa quando non c'è una sessione.
+ * `loadMore`. Come `useStaffQuery`, resta in attesa quando non c'è una sessione aperta.
  */
 export function useStaffPaginatedQuery<Query extends PaginatedQueryReference>(
   query: Query,
   args: PaginatedQueryArgs<Query> | 'skip',
   pageSize: number,
 ) {
-  const { isAuthenticated } = useConvexAuth();
-  return usePaginatedQuery(query, isAuthenticated ? args : 'skip', { initialNumItems: pageSize });
+  const open = useOpenSession();
+  return usePaginatedQuery(query, open ? args : 'skip', { initialNumItems: pageSize });
 }

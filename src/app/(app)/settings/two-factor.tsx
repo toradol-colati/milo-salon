@@ -9,7 +9,7 @@ import { DownloadIcon, ShieldCheckIcon } from '@/components/icons';
 import { Reveal } from '@/components/motion';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { authClient } from '@/lib/auth-client';
+import { authClient, changingSession } from '@/lib/auth-client';
 import { describeAuthError, type AuthFailure } from '@/lib/errors';
 import { shareText } from '@/lib/export';
 import { haptics } from '@/lib/haptics';
@@ -75,7 +75,8 @@ export default function TwoFactorScreen() {
   const verify = (value: string) =>
     attempt('verify', async () => {
       if (stage.name !== 'confirm') return;
-      const result = await authClient.twoFactor.verifyTotp({ code: value });
+      // Attivando la verifica Better Auth sostituisce la sessione di questo dispositivo.
+      const result = await changingSession(() => authClient.twoFactor.verifyTotp({ code: value }));
       if (result.error) {
         setCode('');
         return fail(result.error);
@@ -95,7 +96,7 @@ export default function TwoFactorScreen() {
 
   const disable = () =>
     attempt('disable', async () => {
-      const result = await authClient.twoFactor.disable({ password });
+      const result = await changingSession(() => authClient.twoFactor.disable({ password }));
       if (result.error) return fail(result.error);
       feedback.toast('Verifica in due passaggi disattivata');
       goBack();

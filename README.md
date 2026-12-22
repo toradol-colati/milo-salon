@@ -8,9 +8,10 @@ Questa è la **versione di prova (v0)**: la usa solo Milo. La prenotazione da pa
 
 - **Agenda** del giorno e della settimana, aggiornata in tempo reale. Si tocca un orario per inserire un appuntamento, si tiene premuto per bloccarlo.
 - **Appuntamenti**: inserimento rapido (cliente dalla rubrica o nuovo, servizio, orario), spostamento, disdetta, nota, «fatto» e «non si è presentato» con contatore delle assenze sul cliente.
-- **Clienti**: rubrica con ricerca per nome o telefono, scheda con storico e note, chiamata con un tocco.
+- **Clienti**: rubrica con ricerca per nome o telefono, scheda con storico e note, chiamata con un tocco. Una scheda eliminata resta 30 giorni nel cestino; i dati di un cliente si esportano in un file.
 - **Chiusure**: blocchi di qualche ora o ferie di più giorni, con motivo. Prima di salvare mostra gli appuntamenti coinvolti e chiede se disdirli.
 - **Impostazioni**: servizi con durata e prezzo, orari di apertura, regole dell'agenda, dati del negozio.
+- **Sicurezza**: verifica in due passaggi con un'app di autenticazione, cambio password, accesso sospeso dopo cinque tentativi sbagliati, registro di accessi e modifiche.
 
 Servizi, durate, prezzi e orari con cui l'app parte sono **segnaposto**: si cambiano tutti dalle Impostazioni, senza toccare il codice.
 
@@ -93,16 +94,31 @@ npx expo start
 | `npm run typecheck` | Controllo dei tipi |
 | `npm run lint` | Controllo dello stile |
 | `npx expo export --platform ios --platform android` | Verifica che l'app per i telefoni si compili |
-| `npx convex run setup:setPassword '{"email":"…","password":"…"}'` | Cambia la password di un account e chiude le sue sessioni |
+| `npm run e2e` | Prove nel browser sull'app vera (vedi sotto) |
+| `npx convex run setup:setPassword '{"email":"…","password":"…"}'` | Cambia la password di un account, chiude le sue sessioni e toglie la sospensione per troppi tentativi |
+| `npx convex run setup:resetTwoFactor '{"email":"…"}'` | Spegne la verifica in due passaggi a chi ha perso telefono e codici di riserva |
 | `npx convex run setup:reindexClients` | Ricalcola la ricerca della rubrica (serve solo se cambia il modo di cercare) |
 
-Lint e controllo dei tipi vanno lanciati prima di considerare finita una modifica.
+Lint e controllo dei tipi vanno lanciati prima di considerare finita una modifica. Su GitHub gli stessi controlli partono da soli a ogni modifica caricata (`.github/workflows/ci.yml`).
+
+### Prove nel browser
+
+`npm run e2e` compila la versione web, la apre in Chrome e ripercorre otto giri completi: accesso, agenda, cliente eliminato e ripreso, appuntamento disdetto e rimesso, cestino, registro, verifica in due passaggi, un dispositivo scollegato da un altro. Lascia una fotografia di ogni schermata in `e2e/.results/schermate/`.
+
+Servono il server acceso (`npx convex dev`), `SITE_URL` impostata a `http://localhost:8081` e un account **di prova**: le prove accendono e spengono la verifica in due passaggi, quindi mai quello vero di Milo.
+
+```bash
+npx playwright install chromium   # solo la prima volta
+E2E_EMAIL=prova@example.com E2E_PASSWORD='la-sua-password' npm run e2e
+```
+
+Se una prova si interrompe a metà l'account può restare con la verifica accesa: la spegne `setup:resetTwoFactor`.
 
 ## Stato delle prove
 
-- **Server e regole**: 122 test automatici (orari, fuso e ora legale, sovrapposizioni, permessi, rubrica, chiusure).
-- **Browser**: tutte le schermate provate con Chrome, sia in sviluppo sia sulla versione compilata, comprese rete che cade e torna, uscita e ricarica della pagina.
-- **iPhone e Android**: il pacchetto si compila per entrambi, ma l'app **non è ancora stata provata su un telefono vero**. È il primo controllo da fare con Expo Go; cosa guardare è in [docs/DECISIONI.md](docs/DECISIONI.md#da-verificare-sul-telefono).
+- **Server e regole**: 155 test automatici (orari, fuso e ora legale, sovrapposizioni, permessi, sessioni chiuse, rubrica, chiusure, cestino, registro, sospensione degli accessi).
+- **Browser**: otto percorsi automatici sulla versione compilata (`npm run e2e`). A mano: server che sparisce e torna, uscita, ricarica della pagina, indirizzi interni, cambio password.
+- **iPhone e Android**: il pacchetto si compila per entrambi, ma l'app **non è ancora stata provata su un telefono vero**. È il primo controllo da fare con Expo Go; cosa guardare è in [docs/DECISIONI.md](docs/DECISIONI.md#da-verificare-sul-telefono). Vibrazioni e «tieni premuto» col dito si provano solo lì.
 
 ## Verso la pubblicazione
 

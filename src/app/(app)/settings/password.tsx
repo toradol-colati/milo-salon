@@ -6,7 +6,7 @@ import { Notice, useFeedback } from '@/components/feedback';
 import { SwitchRow, TextField, type TextFieldRef } from '@/components/fields';
 import { EyeIcon, EyeOffIcon } from '@/components/icons';
 import { goBack, Screen, ScreenHeader } from '@/components/screen';
-import { authClient } from '@/lib/auth-client';
+import { authClient, changingSession } from '@/lib/auth-client';
 import { describeAuthError } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { useBusy } from '@/lib/hooks';
@@ -30,11 +30,14 @@ export default function PasswordScreen() {
       if (!canSave) return;
       setError(null);
       try {
-        const result = await authClient.changePassword({
-          currentPassword: current,
-          newPassword: next,
-          revokeOtherSessions: leaveOthers,
-        });
+        // Scollegando gli altri dispositivi anche questo riceve una sessione nuova.
+        const result = await changingSession(() =>
+          authClient.changePassword({
+            currentPassword: current,
+            newPassword: next,
+            revokeOtherSessions: leaveOthers,
+          }),
+        );
         if (result.error) {
           haptics.error();
           setError(describeAuthError(result.error));

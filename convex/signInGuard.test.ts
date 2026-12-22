@@ -1,9 +1,8 @@
-import betterAuthTest from '@convex-dev/better-auth/test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api, components, internal } from './_generated/api';
 import { emailKey, LOCK_MS, MAX_ATTEMPTS } from './signInGuard';
-import { at, FIRST_PAGE, setupShop } from './test.setup';
+import { at, FIRST_PAGE, setupShop, signIn } from './test.setup';
 
 type Shop = Awaited<ReturnType<typeof setupShop>>;
 
@@ -107,7 +106,6 @@ describe('sospensione dopo troppe password sbagliate', () => {
 
   it('la sospensione di un account del negozio finisce nel registro, una volta sola', async () => {
     const shop = await setupShop();
-    betterAuthTest.register(shop.t);
     // L'account di Milo così come lo conserva Better Auth, e la sua abilitazione.
     await shop.t.run(async (ctx) => {
       const user: { _id: string } = await ctx.runMutation(components.betterAuth.adapter.create, {
@@ -125,7 +123,7 @@ describe('sospensione dopo troppe password sbagliate', () => {
       const staff = await ctx.db.query('staff').first();
       await ctx.db.patch('staff', staff!._id, { userId: user._id });
     });
-    const milo = shop.t.withIdentity({
+    const milo = await signIn(shop.t, {
       subject: await shop.t.run(async (ctx) => (await ctx.db.query('staff').first())!.userId),
     });
     const locks = async () =>

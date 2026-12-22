@@ -7,10 +7,9 @@ import { ErrorScreen } from '@/components/error-screen';
 import { Loading } from '@/components/feedback';
 import { UserXIcon } from '@/components/icons';
 import { AppText } from '@/components/text';
-import { authClient } from '@/lib/auth-client';
-import { useStaffQuery } from '@/lib/convex';
+import { signOut } from '@/lib/auth-client';
+import { useMe } from '@/lib/convex';
 import { colors, spacing } from '@/theme';
-import { api } from '@convex/_generated/api';
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
   return <ErrorScreen {...props} />;
@@ -22,9 +21,10 @@ const FORM = { presentation: 'fullScreenModal' } as const;
 export const unstable_settings = { anchor: '(tabs)' };
 
 export default function AppLayout() {
-  const current = useStaffQuery(api.me.get);
-  // Si tiene l'ultima risposta: se il collegamento cade per un attimo le
-  // schermate restano dove sono invece di tornare al caricamento.
+  const current = useMe();
+  // Si tiene l'ultima risposta: se il collegamento cade per un attimo, o la
+  // sessione cambia, le schermate restano dove sono invece di tornare al
+  // caricamento.
   const [known, setKnown] = useState(current);
   if (current != null && current !== known) {
     setKnown(current);
@@ -70,7 +70,7 @@ function NotEnabled({ email }: { email: string }) {
       <Button
         label="Esci"
         variant="secondary"
-        onPress={() => void authClient.signOut().catch(() => undefined)}
+        onPress={() => void signOut()}
         style={styles.action}
       />
     </View>

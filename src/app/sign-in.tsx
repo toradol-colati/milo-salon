@@ -8,7 +8,7 @@ import { EyeIcon, EyeOffIcon, ScissorsIcon, ShieldCheckIcon } from '@/components
 import { Reveal } from '@/components/motion';
 import { Screen } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { authClient } from '@/lib/auth-client';
+import { authClient, useEndedElsewhere } from '@/lib/auth-client';
 import { describeAuthError, type AuthFailure } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { useBusy } from '@/lib/hooks';
@@ -28,6 +28,7 @@ export default function SignInScreen() {
   const [busy, run] = useBusy();
   const [error, setError] = useState<string | null>(null);
   const passwordInput = useRef<TextFieldRef>(null);
+  const endedElsewhere = useEndedElsewhere();
 
   const fail = (failure: AuthFailure | null | undefined) => {
     haptics.error();
@@ -175,6 +176,12 @@ export default function SignInScreen() {
       </View>
 
       <View style={styles.form}>
+        {endedElsewhere ? (
+          <Notice tone="warning" title="Questo dispositivo è stato scollegato">
+            È successo da un altro dispositivo, oppure la password è cambiata. Per rientrare
+            servono email e password.
+          </Notice>
+        ) : null}
         <TextField
           label="Email"
           value={email}

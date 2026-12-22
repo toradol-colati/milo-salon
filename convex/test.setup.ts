@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
+import betterAuthTest from '@convex-dev/better-auth/test';
 import { convexTest } from 'convex-test';
 import { ConvexError } from 'convex/values';
 
 import { isAppErrorData, type AppErrorCode } from '../shared/errors';
 import { fromShopTime } from '../shared/time';
-import { api } from './_generated/api';
+import { api, components } from './_generated/api';
 import schema from './schema';
 
 /**
@@ -30,12 +31,58 @@ export function at(dateKey: string, hours: number, minutes = 0): number {
   return fromShopTime(dateKey, hours * 60 + minutes);
 }
 
+/** Un database vuoto, con accanto le tabelle di Better Auth: è lì che stanno le sessioni. */
+export function newDatabase() {
+  const t = convexTest(schema, modules);
+  betterAuthTest.register(t);
+  return t;
+}
+
+type TestDatabase = ReturnType<typeof newDatabase>;
+type Account = { subject: string; name?: string; email?: string };
+
+let sessionCount = 0;
+
+/** Apre una sessione per un account, come fa Better Auth all'accesso, e ne restituisce l'id. */
+export async function openSession(t: TestDatabase, userId: string): Promise<string> {
+  return await t.run(async (ctx) => {
+    const now = Date.now();
+    const session: { _id: string } = await ctx.runMutation(components.betterAuth.adapter.create, {
+      input: {
+        model: 'session',
+        data: {
+          userId,
+          token: `gettone-${++sessionCount}`,
+          expiresAt: now + 24 * 60 * 60 * 1000,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    });
+    return session._id;
+  });
+}
+
+/** Chiude una sessione: è ciò che succede uscendo o scollegando un dispositivo. */
+export async function closeSession(t: TestDatabase, sessionId: string): Promise<void> {
+  await t.run(async (ctx) => {
+    await ctx.runMutation(components.betterAuth.adapter.deleteOne, {
+      input: { model: 'session', where: [{ field: '_id', value: sessionId }] },
+    });
+  });
+}
+
+/** Un account collegato: chiama con un gettone che nomina una sessione aperta. */
+export async function signIn(t: TestDatabase, account: Account) {
+  return t.withIdentity({ ...account, sessionId: await openSession(t, account.subject) });
+}
+
 /**
  * Un database con Milo abilitato, tre servizi (uno non più attivo) e due
  * clienti. `milo` è chi lavora in negozio, `stranger` un account qualunque.
  */
 export async function setupShop() {
-  const t = convexTest(schema, modules);
+  const t = newDatabase();
   const services = await t.run(async (ctx) => {
     await ctx.db.insert('staff', { userId: 'user-milo', name: 'Milo', role: 'admin' });
     return {
@@ -59,8 +106,8 @@ export async function setupShop() {
       }),
     };
   });
-  const milo = t.withIdentity({ subject: 'user-milo', name: 'Milo', email: 'milo@example.com' });
-  const stranger = t.withIdentity({ subject: 'user-altro', name: 'Altro' });
+  const milo = await signIn(t, { subject: 'user-milo', name: 'Milo', email: 'milo@example.com' });
+  const stranger = await signIn(t, { subject: 'user-altro', name: 'Altro' });
   const luca = await milo.mutation(api.clients.create, { name: 'Luca Rossi', phone: '333 000 0001' });
   const nicolo = await milo.mutation(api.clients.create, { name: 'Nicolò Sartori' });
   return { t, milo, stranger, services, clients: { luca, nicolo } };

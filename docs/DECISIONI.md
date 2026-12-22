@@ -30,6 +30,8 @@ La prenotazione da parte dei clienti (v1) è la parte più delicata: accesso sen
 
 Rimandati alla v1 perché senza clienti nell'app non hanno ancora senso: notifiche a Milo (A8), promemoria (R1–R6), tutta la prenotazione (P1–P9) e la disdetta da parte del cliente (D1–D5). Rimandati per tenere piccola la prima versione: blocchi ricorrenti (B4), riepilogo del mattino (A9), Google Calendar (A10). Il giorno di chiusura settimanale si imposta già dagli orari di apertura.
 
+Aggiunti dopo la prima versione, fuori dal PRD, perché un'agenda con i dati dei clienti ne ha bisogno prima di essere usata davvero: verifica in due passaggi, accesso sospeso dopo troppi errori, cambio password dall'app, registro delle attività, cestino, esportazione dei dati di un cliente.
+
 ## Dove ci si è scostati dal PRD
 
 **Il telefono del cliente è facoltativo quando inserisce Milo.** Il PRD lo vuole obbligatorio. Al telefono o in negozio Milo spesso ha solo un nome, e obbligarlo a chiedere il numero rallenterebbe proprio l'inserimento rapido. Resterà obbligatorio per chi prenota da solo.
@@ -48,9 +50,26 @@ Rimandati alla v1 perché senza clienti nell'app non hanno ancora senso: notific
 - **Due appuntamenti non si sovrappongono mai**, nemmeno se Milo insiste. Orari di chiusura e blocchi invece si possono superare, dopo una conferma: è lui a decidere se prendere qualcuno alle otto di sera.
 - **Un solo operatore.** Niente poltrone o collaboratori (domanda aperta n. 4 del PRD). Aggiungerli significa una colonna in più nelle tabelle e nell'agenda.
 - **Fuso orario calcolato in casa.** Gli orari si salvano in UTC e si convertono con un modulo proprio che conosce la regola europea dell'ora legale, invece di affidarsi al telefono: il risultato è identico su server, browser, iPhone e Android. I test lo confrontano con il database dei fusi di Node.
-- **Cancellare un cliente cancella anche il suo storico.** È il diritto alla cancellazione del GDPR, e chiede conferma.
+- **Eliminare un cliente lo mette nel cestino** con tutto il suo storico, per 30 giorni; poi sparisce da solo. Il diritto alla cancellazione del GDPR resta intero: «Cancella per sempre» lo fa subito, e nel registro non rimane il nome.
+- **Le azioni pesanti si confermano tenendo premuto**, non con una finestra «Sei sicuro?» che si chiude senza leggerla: disdire, eliminare una scheda, cancellare per sempre, scollegare i dispositivi, spegnere la verifica in due passaggi. Chi non può tenere premuto tocca due volte. **Dove si può tornare indietro, subito dopo c'è «Annulla»** nell'avviso in basso: un appuntamento disdetto o segnato per sbaglio, una scheda eliminata, una chiusura tolta. L'unica finestra di conferma rimasta è quella per uscire dall'account.
+- **Nessun doppione da doppio tocco.** Convex applica ogni salvataggio una volta sola anche se la rete lo rimanda. Contro il dito che tocca due volte, i pulsanti si spengono mentre salvano e il server rifiuta una chiusura identica a una che c'è già. Una tabella di chiavi per riconoscere le richieste ripetute sarebbe stata un doppione di ciò che Convex fa già.
+- **Secondo passaggio con un'app di autenticazione**, non via SMS o email: l'app non manda messaggi e non ha costi. La chiave si copia o si apre con un tocco; niente codice QR, che servirebbe solo a chi configura da un secondo schermo.
+- **Il registro non contiene dati personali.** Indica il cliente con il suo identificativo e legge il nome al momento di mostrarlo: così cancellare una scheda non lascia tracce da ripulire.
+- **Nessun backup automatico su GitHub.** Finché il repository è pubblico, un'esportazione caricata lì metterebbe in piazza i dati dei clienti.
 - **I moduli si aprono a tutto schermo**, non come foglio parziale: su iPhone il foglio ha margini e calcoli per la tastiera diversi dal resto dell'app, che da qui non si potevano provare.
 - **Valori di partenza segnaposto**: quattro servizi senza prezzo, aperto da lunedì a sabato 9–13 e 15–19:30. Si cambiano dalle Impostazioni.
+
+## Linguaggio visivo
+
+I valori stanno tutti in `src/theme/index.ts`; qui c'è il perché. La regola è una: ogni scelta è voluta, nessuna è quella che esce da sola.
+
+- **Colori.** Carta crema `#faf3e1`, inchiostro `#222222`, un solo accento arancione `#ff6d1f`, verde `#2d5a4a` per ciò che è andato a buon fine. Le schede sono di un bianco caldo (`#fffcf5`), non bianco puro. Il «cotone» `#f5e7c6` fa da fondo a ciò che sta sotto: orari di chiusura, selettori, righe premute. L'arancione scritto su crema usa una variante più scura (`#c24f0e`), che si legge.
+- **Caratteri.** Titoli in Fraunces, con le grazie, da insegna di bottega. Tutto il resto in Instrument Sans, con le cifre a larghezza fissa perché gli orari restino in colonna. Sulle schermate vere sono stati provati anche Bricolage Grotesque con Hanken Grotesk (più moderno, più anonimo) e Barlow Condensed con Barlow (compatto, sportivo). È la scelta che cambia di più il carattere dell'app e va fatta vedere a Milo: cambiarla vuol dire due pacchetti e le prime righe del tema.
+- **Angoli.** Il raggio dice a cosa serve un elemento: 8 i riquadri dell'agenda, 12 ciò in cui si scrive o si sceglie, 18 ciò che contiene, 26 ciò che si apre sopra la schermata, pillola ciò che avvia un'azione.
+- **Movimento.** Fa capire cosa è successo e dura poco: un pulsante si rimpicciolisce sotto il dito, l'evidenziazione scivola da una voce all'altra, cambiando giorno il contenuto entra dal lato verso cui si va, gli avvisi compaiono in dissolvenza. Mentre i dati arrivano si vede la sagoma della schermata, non una rotellina. Con «riduci movimento» attivo sul telefono non si muove nulla. Nel browser gli elementi rispondono al passaggio del mouse.
+- **Vibrazioni.** Sei, una per tipo di evento: tocco, scelta, pressione lunga riconosciuta, salvato, attenzione, errore.
+- **Barra in basso.** La voce attiva si allarga in una pillola con icona e nome; le altre restano icone.
+- **Tenute apposta.** La barra colorata a sinistra degli appuntamenti: scorrendo la giornata è il modo più rapido per leggere lo stato (arancione preso, verde fatto, rosso non presentato). Le icone Lucide: sono poche e passano tutte da `src/components/icons.ts`, quindi sostituirle è cambiare un file.
 
 ## Cosa può andare storto
 
@@ -59,9 +78,11 @@ Rimandati alla v1 perché senza clienti nell'app non hanno ancora senso: notific
 | Due appuntamenti sullo stesso orario | Il controllo avviene nella stessa transazione che salva; test dedicati |
 | Orari sbagliati al cambio dell'ora | Modulo proprio per il fuso, provato sui giorni di cambio e su anni diversi |
 | Milo dimentica la password | `setup:setPassword` da terminale. Il recupero via email arriva con la v1 |
-| Telefono perso o rubato | Lo stesso comando chiude tutte le sessioni aperte |
+| Telefono perso o rubato | Da un altro dispositivo, «Scollega gli altri dispositivi» nelle Impostazioni; oppure lo stesso comando, che chiude tutte le sessioni. L'effetto è immediato: il telefono perso torna alla schermata di accesso. Se lì c'era anche l'app dei codici: un codice di riserva, o `setup:resetTwoFactor` |
+| Qualcuno prova a indovinare la password | Accesso sospeso dopo 5 errori, password rubate rifiutate, verifica in due passaggi. Accessi riusciti e sospensioni finiscono nel registro |
 | La rete cade in negozio | L'agenda resta a schermo, compare un avviso, i salvataggi partono da soli quando torna. La sessione non si perde |
-| Dati cancellati per sbaglio | Conferma su ogni azione che cancella. Prima del lancio va deciso come fare i backup ([DATABASE.md](DATABASE.md#backup)) |
+| Dati cancellati per sbaglio | «Annulla» subito dopo, cestino per 30 giorni, pressione lunga su ciò che non si recupera. Contro un guasto serve comunque un backup, da decidere prima del lancio ([DATABASE.md](DATABASE.md#backup)) |
+| Una modifica rompe ciò che funzionava | Controlli automatici su GitHub a ogni modifica caricata; prove nel browser sui percorsi principali (`npm run e2e`) |
 | Le librerie cambiano in fretta | Versioni fissate; `AGENTS.md` obbliga a leggere la documentazione della versione installata prima di toccare Expo o Convex |
 | L'app non si compila per i telefoni | È successo: una libreria per l'accesso portava codice che il motore di React Native rifiuta. Corretto in `metro.config.js`; il comando di verifica è nel README |
 | Costi | Tutto sul piano gratuito di Convex; nessun servizio a pagamento in v0 |
@@ -77,6 +98,12 @@ Il pacchetto per iPhone e Android si compila, ma da dove è stata scritta l'app 
 5. **Tocco lungo** su un orario dell'agenda: apre «Nuova chiusura».
 6. **Modalità aereo**: dopo qualche secondo compare «Senza connessione». Salvando una nota e togliendo la modalità aereo, il salvataggio parte da solo.
 7. **Android**: il tasto indietro chiude i moduli; niente contenuti sotto le barre di sistema.
+8. **Caratteri**: i titoli devono avere le grazie. Se compaiono nel carattere del telefono, i file non sono stati caricati.
+9. **Vibrazioni**: un colpo leggero sui pulsanti principali, uno diverso cambiando scheda o giorno. Con le vibrazioni spente nel telefono non deve cambiare altro.
+10. **Tenere premuto** su «Disdici» o «Elimina cliente»: la barra si riempie in circa un secondo e l'azione parte. Lasciando prima non succede nulla.
+11. **Condivisione**: «Esporta i dati» nella scheda di un cliente e «Salva o condividi i codici» dopo aver attivato la verifica in due passaggi aprono il foglio di condivisione del telefono.
+12. **Verifica in due passaggi**: «Apri l'app di autenticazione» deve aprire l'app dei codici, se ce n'è una installata.
+13. **Riduci movimento** attivo nelle impostazioni del telefono: l'app funziona uguale, senza animazioni.
 
 ## Domande ancora aperte
 
