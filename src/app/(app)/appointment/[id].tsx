@@ -146,7 +146,7 @@ export default function AppointmentScreen() {
               variant="ghost"
               size="compact"
               onPress={() => setChangingService(true)}
-              style={styles.inlineAction}
+              style={styles.textAction}
             />
           )
         ) : null}
@@ -272,5 +272,7 @@ export default function AppointmentScreen() {
 const styles = StyleSheet.create({
   when: { gap: 2 },
   inlineAction: { alignSelf: 'flex-start' },
+  // Il pulsante senza sfondo rientra del suo margine interno: così la scritta resta in colonna col testo sopra.
+  textAction: { alignSelf: 'flex-start', marginLeft: -spacing.lg },
   actions: { gap: spacing.sm },
 });
