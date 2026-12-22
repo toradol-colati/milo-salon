@@ -1,0 +1,48 @@
+# Controlli automatici a ogni modifica: stile, tipi, prove e i pacchetti per
+# iPhone e Android compilati con Hermes. Le prove nel browser (npm run e2e)
+# restano a mano: hanno bisogno di un server Convex acceso.
+name: Controlli
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+    branches: [main]
+
+# Il flusso legge soltanto il codice: non gli serve altro.
+permissions:
+  contents: read
+
+concurrency:
+  group: controlli-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_NO_TELEMETRY: 1
+
+jobs:
+  controlli:
+    name: Stile, tipi, prove, pacchetti
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Stile
+        run: npm run lint
+      - name: Tipi
+        run: npm run typecheck
+      - name: Prove
+        run: npm test
+      - name: Pacchetti per iPhone e Android
+        run: npx expo export --platform ios --platform android
+      # Si ferma solo per le falle critiche in ciò che finisce nell'app.
+      - name: Dipendenze con falle critiche
+        run: npm audit --omit=dev --audit-level=critical
+      - name: Rapporto completo sulle dipendenze (non blocca)
+        if: always()
+        run: npm audit || true
