@@ -9,7 +9,7 @@ import { overNoShowLimit } from '../shared/booking';
 import { PRIVACY_VERSION } from '../shared/privacy';
 import { buildSearchText, cleanClientInput, describeClientData, loadServices } from './clients';
 import { accountMutation, appError, customerMutation, customerQuery, findCustomer, findStaff } from './lib/access';
-import { findAuthUser } from './lib/accounts';
+import { findAuthUser, takeRestriction } from './lib/accounts';
 import { CUSTOMER_ACTOR, recordAudit } from './lib/audit';
 import { DAY_MS, hitLimit } from './lib/limits';
 import { loadSettings } from './settings';
@@ -68,6 +68,10 @@ export const enroll = accountMutation({
       privacyAcceptedAt: Date.now(),
       privacyVersion: args.privacyVersion,
     };
+    // Cancellare l'account e rifarlo non toglie il blocco né le assenze.
+    const restriction = await takeRestriction(ctx, email);
+    const blocked = restriction?.bookingBlocked === true ? { bookingBlocked: true } : {};
+    const noShowCount = restriction?.noShowCount ?? 0;
 
     const sameEmail = (
       await ctx.db
@@ -80,6 +84,8 @@ export const enroll = accountMutation({
       const phone = client.phone === '' ? input.phone : client.phone;
       await ctx.db.patch('clients', client._id, {
         ...account,
+        ...blocked,
+        noShowCount: Math.max(client.noShowCount, noShowCount),
         phone,
         searchText: buildSearchText(client.name, phone),
       });
@@ -89,7 +95,7 @@ export const enroll = accountMutation({
       });
       return null;
     }
-    const clientId = await ctx.db.insert('clients', { ...input, ...account, noShowCount: 0 });
+    const clientId = await ctx.db.insert('clients', { ...input, ...account, ...blocked, noShowCount });
     await recordAudit(ctx, CUSTOMER_ACTOR, 'customer.join', {
       clientId,
       details: { linked: false },

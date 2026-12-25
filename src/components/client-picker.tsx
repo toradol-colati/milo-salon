@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { describeContact } from '@/lib/appointments';
 import { useSessionQuery } from '@/lib/convex';
 import { useDebounced } from '@/lib/hooks';
 import { colors, spacing } from '@/theme';
@@ -15,7 +16,7 @@ import { SearchIcon, UserPlusIcon } from './icons';
 import { AppText } from './text';
 
 export type SelectedClient =
-  | { kind: 'existing'; id: Id<'clients'>; name: string; phone: string }
+  | { kind: 'existing'; id: Id<'clients'>; name: string; phone: string; hasAccount: boolean }
   | { kind: 'new'; name: string; phone: string };
 
 type Props = {
@@ -39,6 +40,9 @@ export function ClientPicker({ value, onChange }: Props) {
           <AppText variant="small">
             {value.phone ? formatPhone(value.phone) : 'Senza telefono'}
           </AppText>
+          {value.hasAccount ? (
+            <AppText variant="small">Ha un account: vedrà l’appuntamento nell’app.</AppText>
+          ) : null}
         </View>
         <Button label="Cambia" variant="ghost" size="compact" onPress={() => onChange(null)} />
       </Card>
@@ -97,7 +101,7 @@ export function ClientPicker({ value, onChange }: Props) {
             <ListRow
               key={client._id}
               title={client.name}
-              subtitle={client.phone ? formatPhone(client.phone) : undefined}
+              subtitle={describeContact(client) || undefined}
               right={
                 client.noShowCount > 0 ? (
                   <Badge
@@ -109,7 +113,13 @@ export function ClientPicker({ value, onChange }: Props) {
                 )
               }
               onPress={() =>
-                onChange({ kind: 'existing', id: client._id, name: client.name, phone: client.phone })
+                onChange({
+                  kind: 'existing',
+                  id: client._id,
+                  name: client.name,
+                  phone: client.phone,
+                  hasAccount: client.hasAccount,
+                })
               }
               testID={`client-option-${client.name}`}
             />

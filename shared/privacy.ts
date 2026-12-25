@@ -6,10 +6,10 @@
  * È una base di lavoro. Il testo e le scelte sono del titolare dei dati, e
  * vanno fatti controllare prima di aprire le prenotazioni (docs/SECURITY.md).
  */
-import { AUDIT_RETENTION_DAYS, TRASH_DAYS } from './defaults';
+import { AUDIT_RETENTION_DAYS, RESTRICTION_KEEP_DAYS, TRASH_DAYS } from './defaults';
 
 /** Si salva sulla scheda di chi si registra: dice quale testo ha letto. */
-export const PRIVACY_VERSION = '2026-12-25';
+export const PRIVACY_VERSION = '2026-12-26';
 
 export type PrivacyInput = {
   shopName: string;
@@ -67,6 +67,7 @@ export function privacyNotice(input: PrivacyInput): PrivacySection[] {
         `La scheda e gli appuntamenti si eliminano dopo ${months(input.retentionMonths)} dall’ultimo appuntamento. Una scheda eliminata dal negozio resta recuperabile per ${TRASH_DAYS} giorni, poi viene cancellata.`,
         `Il registro delle modifiche, che non contiene nomi, si conserva ${AUDIT_RETENTION_DAYS} giorni. I dati tecnici di un collegamento si cancellano quando il collegamento scade, al più tardi 90 giorni dopo l’ultimo uso.`,
         'Se cancelli l’account, l’app cancella subito la scheda e tutti gli appuntamenti. Nelle copie di sicurezza possono restare finché la copia non scade.',
+        `C’è un’eccezione: se in quel momento potevi prenotare solo telefonando, per troppe assenze o per scelta del negozio, si conservano per ${RESTRICTION_KEEP_DAYS} giorni un’impronta della tua email, il numero di assenze e il blocco. Servono solo a riconoscerti se ti registri di nuovo con la stessa email: è un interesse legittimo del negozio, e puoi opporti scrivendo all’indirizzo qui sopra.`,
       ],
     },
     {

@@ -8,7 +8,7 @@ import { v } from 'convex/values';
 import { components, internal } from './_generated/api';
 import { internalMutation } from './_generated/server';
 import { findCustomer } from './lib/access';
-import { deleteAuthUser, type AuthUser } from './lib/accounts';
+import { deleteAuthUser, rememberRestriction, type AuthUser } from './lib/accounts';
 import { CUSTOMER_ACTOR, recordAudit } from './lib/audit';
 import { emailReady } from './lib/email';
 import { DAY_MS, hitLimit, HOUR_MS } from './lib/limits';
@@ -95,7 +95,8 @@ const ERASE_BATCH = 500;
 /**
  * Cancella per sempre la scheda di un cliente che toglie il suo account, con
  * tutti gli appuntamenti: niente cestino, l'ha chiesto lui. Gli orari futuri
- * tornano liberi e nel registro resta quanti erano, senza dire di chi.
+ * tornano liberi e nel registro resta quanti erano, senza dire di chi. Se
+ * poteva prenotare solo chiamando, resta per un po' l'impronta dell'email.
  */
 export const eraseCustomer = internalMutation({
   args: { userId: v.string() },
@@ -110,6 +111,7 @@ export const eraseCustomer = internalMutation({
     const now = Date.now();
     const client = await findCustomer(ctx, args.userId);
     if (client !== null) {
+      await rememberRestriction(ctx, client);
       const appointments = await ctx.db
         .query('appointments')
         .withIndex('by_client_start', (q) => q.eq('clientId', client._id))
@@ -137,6 +139,7 @@ export const eraseCustomer = internalMutation({
       .withIndex('by_userId', (q) => q.eq('client.userId', args.userId))
       .take(10);
     for (const item of trashed) {
+      await rememberRestriction(ctx, item.client);
       await ctx.db.delete('trash', item._id);
       await recordAudit(ctx, CUSTOMER_ACTOR, 'customer.leave', { clientId: item.clientId });
     }
@@ -168,7 +171,7 @@ export const eraseAppointments = internalMutation({
 
 const PURGE_BATCH = 200;
 
-/** Pulizia quotidiana: collegamenti e codici scaduti, conteggi vecchi (convex/crons.ts). */
+/** Pulizia quotidiana: collegamenti e codici scaduti, conteggi e blocchi vecchi (convex/crons.ts). */
 export const purgeExpired = internalMutation({
   args: {},
   handler: async (ctx) => {
@@ -202,7 +205,18 @@ export const purgeExpired = internalMutation({
     for (const row of limits) {
       await ctx.db.delete('limits', row._id);
     }
-    if (done.includes(false) || limits.length === PURGE_BATCH) {
+    const restrictions = await ctx.db
+      .query('restrictions')
+      .withIndex('by_until', (q) => q.lt('until', now))
+      .take(PURGE_BATCH);
+    for (const row of restrictions) {
+      await ctx.db.delete('restrictions', row._id);
+    }
+    if (
+      done.includes(false) ||
+      limits.length === PURGE_BATCH ||
+      restrictions.length === PURGE_BATCH
+    ) {
       await ctx.scheduler.runAfter(0, internal.accounts.purgeExpired, {});
     }
     return null;

@@ -9,12 +9,11 @@ import { EmptyState } from '@/components/feedback';
 import { TextField } from '@/components/fields';
 import { SearchIcon, UserPlusIcon, UsersIcon } from '@/components/icons';
 import { AppText } from '@/components/text';
-import { countNoShows } from '@/lib/appointments';
+import { countNoShows, describeContact } from '@/lib/appointments';
 import { useSessionPaginatedQuery } from '@/lib/convex';
 import { useDebounced } from '@/lib/hooks';
 import { colors, MAX_CONTENT_WIDTH, radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
-import { formatPhone } from '@shared/phone';
 
 /** Quante schede arrivano per volta scorrendo la rubrica. */
 const PAGE_SIZE = 40;
@@ -105,7 +104,7 @@ export default function ClientsScreen() {
               ]}>
               <ListRow
                 title={item.name}
-                subtitle={item.phone ? formatPhone(item.phone) : 'Senza telefono'}
+                subtitle={describeContact(item) || 'Senza telefono'}
                 right={
                   item.noShowCount > 0 ? (
                     <Badge label={countNoShows(item.noShowCount)} tone="danger" />

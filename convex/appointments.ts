@@ -2,7 +2,7 @@ import { v } from 'convex/values';
 
 import { MINUTE_MS } from '../shared/time';
 import type { Id } from './_generated/dataModel';
-import { findOrCreateClient } from './clients';
+import { findOrCreateClient, phoneOwner } from './clients';
 import { appError, staffMutation, staffQuery } from './lib/access';
 import { recordAudit } from './lib/audit';
 import { announce } from './lib/notify';
@@ -55,7 +55,13 @@ export const get = staffQuery({
 export const create = staffMutation({
   args: {
     clientId: v.optional(v.id('clients')),
-    newClient: v.optional(v.object({ name: v.string(), phone: v.optional(v.string()) })),
+    newClient: v.optional(
+      v.object({
+        name: v.string(),
+        phone: v.optional(v.string()),
+        phoneOwner: v.optional(phoneOwner),
+      }),
+    ),
     serviceId: v.id('services'),
     start: v.number(),
     notes: v.optional(v.string()),

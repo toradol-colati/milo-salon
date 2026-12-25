@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { RESTRICTION_KEEP_DAYS } from '../shared/defaults';
 import { PRIVACY_VERSION } from '../shared/privacy';
 import { addMonths, dateKeyOf, fromShopTime } from '../shared/time';
 import { api, components, internal } from './_generated/api';
+import { deleteAuthUser } from './lib/accounts';
 import {
   at,
   expectAppError,
@@ -105,18 +107,44 @@ describe('registrazione', () => {
     expect((await milo.query(api.appointments.get, { id }))?.client._id).toBe(clients.luca);
   });
 
-  it('un numero registrato da un cliente non attira gli appuntamenti di chi ha un altro nome', async () => {
+  it('chi si registra con nome e numero di un altro non riceve i suoi appuntamenti', async () => {
     const shop = await setupOpenShop();
-    const anna = await openCustomer(shop.t, ANNA);
-    const quick = (name: string, hours: number) =>
+    const impostor = await openCustomer(shop.t, { ...ANNA, name: 'Eva', phone: '333 000 0088' });
+    await impostor.caller.mutation(api.customer.updateProfile, { name: ANNA.name, phone: ANNA.phone });
+    const quick = (hours: number, phoneOwner?: 'same' | 'other') =>
       shop.milo.mutation(api.appointments.create, {
-        newClient: { name, phone: ANNA.phone },
+        newClient: { name: ANNA.name, phone: ANNA.phone, phoneOwner },
         serviceId: shop.services.cut,
         start: at(MONDAY, hours),
       });
-    await expectAppError(quick('Marta', 9), 'INVALID');
-    const id = await quick('anna verdi', 9);
+    const clientOf = async (id: Awaited<ReturnType<typeof quick>>) =>
+      (await shop.milo.query(api.appointments.get, { id }))?.client._id;
+    const seen = async () =>
+      (await impostor.caller.query(api.customer.appointments, { now: at(MONDAY, 0) })).upcoming.length;
+
+    // Nemmeno il nome uguale basta: decide Milo, e finché non lo fa non si salva nulla.
+    await expectAppError(quick(9), 'CONFIRM_CLIENT');
+    expect(await names(shop)).toHaveLength(3);
+    const other = await clientOf(await quick(9, 'other'));
+    expect(other).not.toBe(impostor.clientId);
+    expect(await seen()).toBe(0);
+    // Da qui in poi quel numero porta alla scheda scritta da Milo, senza altre domande.
+    expect(await clientOf(await quick(10))).toBe(other);
+    expect(await seen()).toBe(0);
+  });
+
+  it('se Milo conferma che è la stessa persona l’appuntamento va sulla sua scheda', async () => {
+    const shop = await setupOpenShop();
+    const anna = await openCustomer(shop.t, ANNA);
+    const id = await shop.milo.mutation(api.appointments.create, {
+      newClient: { name: 'Anna', phone: ANNA.phone, phoneOwner: 'same' },
+      serviceId: shop.services.cut,
+      start: at(MONDAY, 9),
+    });
     expect((await shop.milo.query(api.appointments.get, { id }))?.client._id).toBe(anna.clientId);
+    // In rubrica si vede chi ha un account.
+    const found = await shop.milo.query(api.clients.suggest, { search: '' });
+    expect(found.filter((client) => client.hasAccount).map((client) => client.name)).toEqual([ANNA.name]);
   });
 
   it('chiede email verificata, telefono, informativa aggiornata e prenotazioni aperte', async () => {
@@ -218,6 +246,75 @@ describe('cancellazione', () => {
     expect(page[0].text).toBe(
       'Un cliente ha cancellato il suo account: 1 appuntamento futuro tolto dall’agenda',
     );
+  });
+
+  /** Cancella l'account come fa la rotta di Better Auth: prima la scheda, poi l'utente. */
+  const leave = async (shop: Shop, userId: string) => {
+    await shop.t.mutation(internal.accounts.eraseCustomer, { userId });
+    await shop.t.run(async (ctx) => {
+      await deleteAuthUser(ctx, userId);
+    });
+  };
+  const restrictions = (shop: Shop) =>
+    shop.t.run(async (ctx) => await ctx.db.query('restrictions').collect());
+
+  it('cancellare l’account e rifarlo non toglie il blocco, e Milo può toglierlo', async () => {
+    const shop = await setupOpenShop();
+    const before = await openCustomer(shop.t, ANNA);
+    await shop.milo.mutation(api.clients.setBookingBlocked, { id: before.clientId, blocked: true });
+    await leave(shop, before.userId);
+    // Resta solo l'impronta dell'email: niente nome, telefono o indirizzo.
+    const kept = await restrictions(shop);
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify(kept)).not.toMatch(/anna|333/i);
+
+    const again = await openCustomer(shop.t, { ...ANNA, email: 'Anna@example.com' });
+    expect(await again.caller.query(api.customer.profile, {})).toMatchObject({ mustCall: true });
+    expect(await restrictions(shop)).toEqual([]);
+    await shop.milo.mutation(api.clients.setBookingBlocked, { id: again.clientId, blocked: false });
+    expect(await again.caller.query(api.customer.profile, {})).toMatchObject({ mustCall: false });
+  });
+
+  it('vale anche per le troppe assenze, e per la scheda che Milo riscrive con quell’email', async () => {
+    const shop = await setupOpenShop();
+    await shop.milo.mutation(api.settings.update, { noShowLimit: 2 });
+    const before = await openCustomer(shop.t, ANNA);
+    await shop.t.run(async (ctx) => ctx.db.patch('clients', before.clientId, { noShowCount: 2 }));
+    await leave(shop, before.userId);
+    await shop.milo.mutation(api.clients.create, { name: 'Anna', email: ANNA.email });
+    const again = await openCustomer(shop.t, ANNA);
+    expect(await again.caller.query(api.customer.profile, {})).toMatchObject({ name: 'Anna', mustCall: true });
+  });
+
+  it('il blocco vale anche se la scheda era nel cestino', async () => {
+    const shop = await setupOpenShop();
+    const before = await openCustomer(shop.t, ANNA);
+    await shop.milo.mutation(api.clients.setBookingBlocked, { id: before.clientId, blocked: true });
+    await shop.milo.mutation(api.clients.remove, { id: before.clientId });
+    await leave(shop, before.userId);
+    expect(await restrictions(shop)).toHaveLength(1);
+  });
+
+  it('di chi poteva prenotare non resta nulla, e il ricordo degli altri scade', async () => {
+    const shop = await setupOpenShop();
+    await shop.milo.mutation(api.settings.update, { noShowLimit: 2 });
+    const free = await openCustomer(shop.t, ANNA);
+    await shop.t.run(async (ctx) => ctx.db.patch('clients', free.clientId, { noShowCount: 1 }));
+    await leave(shop, free.userId);
+    expect(await restrictions(shop)).toEqual([]);
+
+    const blocked = await openCustomer(shop.t, ANNA);
+    await shop.milo.mutation(api.clients.setBookingBlocked, { id: blocked.clientId, blocked: true });
+    await leave(shop, blocked.userId);
+    const day = 24 * 3600 * 1000;
+    const start = Date.now();
+    vi.useFakeTimers();
+    vi.setSystemTime(start + (RESTRICTION_KEEP_DAYS - 1) * day);
+    await shop.t.mutation(internal.accounts.purgeExpired, {});
+    expect(await restrictions(shop)).toHaveLength(1);
+    vi.setSystemTime(start + (RESTRICTION_KEEP_DAYS + 1) * day);
+    await shop.t.mutation(internal.accounts.purgeExpired, {});
+    expect(await restrictions(shop)).toEqual([]);
   });
 
   it('chi lavora in negozio non può cancellarsi per sbaglio', async () => {

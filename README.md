@@ -137,7 +137,7 @@ Se una prova si interrompe a metà l'account può restare con la verifica accesa
 
 ## Stato delle prove
 
-- **Server e regole**: 202 test automatici (orari, fuso e ora legale, sovrapposizioni, permessi, sessioni chiuse, rubrica, chiusure, cestino, registro, sospensione degli accessi, prenotazione, profilo del cliente, email).
+- **Server e regole**: 210 test automatici (orari, fuso e ora legale, sovrapposizioni, permessi, sessioni chiuse, rubrica, chiusure, cestino, registro, sospensione degli accessi, prenotazione, profilo del cliente, email).
 - **Browser**: quattordici percorsi automatici sulla versione compilata (`npm run e2e`). A mano: server che sparisce e torna, uscita, ricarica della pagina, indirizzi interni, cambio password.
 - **Email**: provate contro una casella finta. **Nessuna è ancora partita davvero**: manca l'account Resend.
 - **iPhone e Android**: il pacchetto si compila per entrambi, ma l'app **non è ancora stata provata su un telefono vero**. È il primo controllo da fare con Expo Go; cosa guardare è in [docs/DECISIONI.md](docs/DECISIONI.md#da-verificare-sul-telefono). Vibrazioni e «tieni premuto» col dito si provano solo lì.

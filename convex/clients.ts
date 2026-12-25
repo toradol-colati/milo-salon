@@ -1,5 +1,5 @@
 import { paginationOptsValidator } from 'convex/server';
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 
 import { isValidEmail } from '../shared/email';
 import { formatMinutes } from '../shared/format';
@@ -99,25 +99,33 @@ export async function findClientByPhone(ctx: QueryCtx | MutationCtx, phone: stri
 }
 
 /**
+ * Che cosa ha risposto Milo quando il numero è di un cliente con un account:
+ * `same` è la stessa persona, `other` è un'altra e le si fa una scheda sua.
+ */
+export const phoneOwner = v.union(v.literal('same'), v.literal('other'));
+
+/**
  * Usata dall'inserimento rapido: se il numero è già in rubrica si riusa quel
  * cliente, altrimenti se ne crea uno nuovo. `created` dice quale dei due casi.
+ *
+ * Nome e telefono di chi si registra li scrive lui e nessuno li verifica: chi
+ * mettesse quelli di un altro riceverebbe nell'app i suoi appuntamenti. Perciò
+ * una scheda con un account non si riusa mai da sola, nemmeno se il nome
+ * coincide: lo decide Milo.
  */
 export async function findOrCreateClient(
   ctx: MutationCtx,
-  input: { name: string; phone?: string },
+  input: { name: string; phone?: string; phoneOwner?: Infer<typeof phoneOwner> },
 ): Promise<{ id: Id<'clients'>; created: boolean }> {
   const client = cleanClientInput(input);
   const existing = await findClientByPhone(ctx, client.phone);
   if (existing !== null) {
-    // Il numero di chi si registra non è verificato: se il nome non coincide,
-    // questa persona vedrebbe nell'app l'appuntamento di un'altra.
-    if (existing.userId !== undefined && fold(existing.name) !== fold(client.name)) {
-      throw appError(
-        'INVALID',
-        `Questo numero è di ${existing.name}, che prenota dall’app. Se è lui sceglilo dalla rubrica, altrimenti lascia vuoto il telefono.`,
-      );
+    if (existing.userId === undefined || input.phoneOwner === 'same') {
+      return { id: existing._id, created: false };
     }
-    return { id: existing._id, created: false };
+    if (input.phoneOwner === undefined) {
+      throw appError('CONFIRM_CLIENT', `Questo numero è di ${existing.name}, che ha un account nell’app.`);
+    }
   }
   const id = await ctx.db.insert('clients', { ...client, noShowCount: 0 });
   return { id, created: true };
@@ -137,6 +145,8 @@ function toRow(client: Doc<'clients'>) {
     name: client.name,
     phone: client.phone,
     noShowCount: client.noShowCount,
+    /** Chi ha un account vede nell'app gli appuntamenti presi per lui. */
+    hasAccount: client.userId !== undefined,
   };
 }
 

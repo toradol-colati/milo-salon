@@ -1,3 +1,5 @@
+import { formatPhone } from '@shared/phone';
+
 import type { AppointmentStatus } from './types';
 
 type Tone = 'neutral' | 'accent' | 'green' | 'danger';
@@ -19,6 +21,14 @@ export function countAppointments(count: number): string {
 /** "1 assenza", "3 assenze" */
 export function countNoShows(count: number): string {
   return count === 1 ? '1 assenza' : `${count} assenze`;
+}
+
+/** La riga sotto il nome in rubrica: il telefono, e se ha un account. Vuota se non c'è nulla da dire. */
+export function describeContact(client: { phone: string; hasAccount: boolean }): string {
+  return [
+    ...(client.phone ? [formatPhone(client.phone)] : []),
+    ...(client.hasAccount ? ['ha un account'] : []),
+  ].join(' · ');
 }
 
 /** Lo stato come lo legge il cliente, sul suo storico. Andato tutto bene, non c'è nulla da dire. */

@@ -29,7 +29,7 @@ Un test (`convex/access.test.ts`) prova ogni funzione pubblica da non collegato 
 | Metodo | Email e password (Better Auth dentro Convex) |
 | Password | Almeno 10 caratteri, rifiutata se compare negli elenchi di password rubate. Nel database c'è solo l'hash, mai la password |
 | Secondo passaggio | Facoltativo, si attiva dalle Impostazioni: codice di 6 cifre di un'app di autenticazione, più 10 codici di riserva che valgono una volta sola |
-| Tentativi | Dopo 5 password sbagliate l'accesso con quell'email è sospeso per 15 minuti. Lo stesso dopo 5 codici sbagliati al secondo passaggio |
+| Tentativi | Dopo 5 password sbagliate l'accesso con quell'email è sospeso per 15 minuti. Contano anche quelle scritte da chi è già collegato (cambio password o email, verifica in due passaggi, cancellazione). Lo stesso dopo 5 codici sbagliati al secondo passaggio |
 | Durata della sessione | 90 giorni, rinnovata a ogni uso. Milo usa il suo telefono e non deve rientrare ogni giorno |
 | Dove sta la sessione | iPhone e Android: portachiavi del sistema. Browser: `localStorage` |
 | Uscita | Cancella la sessione dal dispositivo **e** dal server. Dalle Impostazioni si scollegano anche tutti gli altri dispositivi. In entrambi i casi l'accesso finisce subito |
@@ -49,7 +49,9 @@ Il rovescio: chi conosce l'email di Milo può tenergli sospeso l'accesso sbaglia
 
 **Codici per email.** Al massimo 5 all'ora per indirizzo e 60 in tutto, e 40 registrazioni all'ora: oltre, qualcuno starebbe usando l'app per riempire caselle altrui o per consumare le email del mese. Un cliente può fare 10 prenotazioni e 20 modifiche al profilo al giorno.
 
-**Il numero di telefono non è verificato.** Per questo chi si registra non eredita la scheda che ha già quel numero: la unisce Milo, quando è sicuro. Unire per sbaglio mostrerebbe a qualcuno lo storico di un altro.
+**Il numero di telefono non è verificato.** Per questo chi si registra non eredita la scheda che ha già quel numero: la unisce Milo, quando è sicuro. Unire per sbaglio mostrerebbe a qualcuno lo storico di un altro. Per lo stesso motivo, se Milo prende un appuntamento scrivendo un numero che è di un cliente con un account, l'app gli chiede se è la stessa persona anche quando il nome coincide: chi si fosse registrato con nome e numero di un altro ne vedrebbe gli appuntamenti. In rubrica si legge chi ha un account.
+
+**Chi prenota solo chiamando non riparte da zero.** Se un cliente bloccato, o con troppe assenze, cancella l'account, per 180 giorni restano l'impronta della sua email, il blocco e il numero di assenze (tabella `restrictions`): registrandosi di nuovo con la stessa email li ritrova. Di tutti gli altri non resta nulla. Con un'email diversa si aggira: è un freno, non un muro.
 
 **Password rubate** (`convex/lib/passwords.ts`). A ogni password nuova il server chiede a Have I Been Pwned se compare in un elenco di password trafugate. Partono solo i primi 5 caratteri della sua impronta, mai la password. Se il servizio non risponde entro 4 secondi la password passa: un guasto altrui non deve bloccare Milo.
 
@@ -85,7 +87,7 @@ Il codice dà gli strumenti; se l'uso rispetta la legge dipende anche da scelte 
 | Conservazione | Passato il tempo scelto senza appuntamenti, la scheda va nel cestino e dopo 30 giorni sparisce, account compreso | **Scegliere quanto**: nessun valore è già impostato, e senza non si apre ai clienti |
 | Accesso e copia | «Scarica i tuoi dati» dal profilo; «Esporta i dati» dalla scheda, per chi lo chiede a voce | Rispondere entro un mese a chi scrive |
 | Correzione | Il cliente cambia da solo nome, telefono, email, password | |
-| Cancellazione | «Cancella il mio account» toglie subito scheda, appuntamenti e accesso. Nel registro non resta il nome | Verificare se obblighi fiscali chiedono di tenere altro, fuori dall'app |
+| Cancellazione | «Cancella il mio account» toglie subito scheda, appuntamenti e accesso. Nel registro non resta il nome. Di chi poteva prenotare solo chiamando resta l'impronta dell'email per 180 giorni | **Confermare i 180 giorni** (`RESTRICTION_KEEP_DAYS` in `shared/defaults.ts`; l'informativa si aggiorna da sola) e la base giuridica. Verificare se obblighi fiscali chiedono di tenere altro, fuori dall'app |
 | Promemoria | Si spengono dal profilo. Nessuna email pubblicitaria | Non usare gli indirizzi per promozioni senza un consenso a parte |
 | Minori | Chi si registra dichiara di avere almeno 14 anni | |
 | Fornitori | Convex (dati) e Resend (email), società statunitensi | Accettare i loro accordi sul trattamento (DPA), tenere un registro dei trattamenti |
@@ -115,12 +117,13 @@ Il codice dà gli strumenti; se l'uso rispetta la legge dipende anche da scelte 
 - Dispositivo scollegato, sul server di prova: con il gettone che aveva già in mano non legge più nulla, e lo stesso vale dopo l'uscita. Prima di questo controllo continuava a leggere. Nel browser, sempre sul server di prova, torna alla schermata di accesso in circa un secondo senza che nessuno lo tocchi.
 - Cliente, sul server di prova: registrazione rifiutata a prenotazioni chiuse; accesso rifiutato senza email confermata; codice sbagliato rifiutato; indirizzi delle schermate di Milo aperti a mano, che riportano ai propri appuntamenti; account cancellato, che non entra più.
 - 150 letture della chiave pubblica in pochi istanti: tutte accettate.
+- `/security-review` del 25 dicembre 2026 su questo ramo: tre difetti trovati (appuntamenti presi per chi si era registrato con nome e numero di un altro, password provate senza limite da un dispositivo collegato, blocco che spariva rifacendo l'account), corretti e coperti da test.
 - Gli stessi percorsi dall'app, nel browser: `npm run e2e`.
 
 ## Prima del lancio
 
 1. Rendere **privato** il repository su GitHub (oggi è pubblico): Settings, General, Danger Zone.
-2. `/security-review` sull'intero progetto.
+2. `/security-review` di nuovo, se dopo quella del 25 dicembre 2026 cambiano accesso, permessi o dati.
 3. Server di produzione separato da quello di sviluppo, in regione europea, con una `BETTER_AUTH_SECRET` nuova e **senza** `ALLOW_EXPO_GO`.
 4. `SITE_URL` con l'indirizzo definitivo della versione web, in `https`.
 5. Password di Milo lunga e non usata altrove, e verifica in due passaggi attiva sul suo account.

@@ -27,6 +27,9 @@ function parseInstant(value: string | undefined): number | null {
   return value !== undefined && Number.isSafeInteger(instant) && instant > 0 ? instant : null;
 }
 
+/** Ciò che Milo ha confermato rispondendo agli avvisi del server. */
+type Answers = { force?: true; phoneOwner?: 'same' | 'other' };
+
 export default function NewAppointmentScreen() {
   const params = useLocalSearchParams<{ date?: string; start?: string; clientId?: string }>();
   const now = useNow();
@@ -50,6 +53,8 @@ export default function NewAppointmentScreen() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
+  /** Le conferme già date nell'ultimo tentativo: a una seconda domanda restano valide. */
+  const [given, setGiven] = useState<Answers>({});
 
   if (services === undefined) {
     return (
@@ -69,25 +74,33 @@ export default function NewAppointmentScreen() {
             id: preset.client._id,
             name: preset.client.name,
             phone: preset.client.phone,
+            hasAccount: preset.client.hasAccount,
           }
         : null;
   const service = services.find((candidate) => candidate._id === serviceId) ?? services.at(0);
   const clientReady = client !== null && (client.kind === 'existing' || client.name.trim() !== '');
   const canSave = service !== undefined && start !== null && clientReady;
 
-  const save = (force: boolean) =>
+  const save = (answers: Answers) =>
     runSave(async () => {
       if (service === undefined || start === null || client === null) return;
       setFailure(null);
+      setGiven(answers);
       try {
         await createAppointment({
           ...(client.kind === 'existing'
             ? { clientId: client.id }
-            : { newClient: { name: client.name, phone: client.phone.trim() || undefined } }),
+            : {
+                newClient: {
+                  name: client.name,
+                  phone: client.phone.trim() || undefined,
+                  phoneOwner: answers.phoneOwner,
+                },
+              }),
           serviceId: service._id,
           start,
           notes: notes.trim() || undefined,
-          force: force || undefined,
+          force: answers.force,
         });
         showAgendaDate(dateKeyOf(start), 'day');
         feedback.toast('Appuntamento salvato');
@@ -97,7 +110,9 @@ export default function NewAppointmentScreen() {
       }
     });
 
-  const needsConfirmation = failure?.code === 'OUTSIDE_HOURS' || failure?.code === 'BLOCKED';
+  const asksForce = failure?.code === 'OUTSIDE_HOURS' || failure?.code === 'BLOCKED';
+  const asksClient = failure?.code === 'CONFIRM_CLIENT';
+  const needsConfirmation = asksForce || asksClient;
 
   return (
     <Screen
@@ -109,18 +124,41 @@ export default function NewAppointmentScreen() {
               tone={needsConfirmation ? 'warning' : 'danger'}
               title={needsConfirmation ? failure.message : undefined}
               actions={
-                needsConfirmation ? (
+                asksClient ? (
+                  <>
+                    <Button
+                      label="È la stessa persona"
+                      variant="dark"
+                      size="compact"
+                      loading={saving && given.phoneOwner === 'same'}
+                      onPress={() => void save({ ...given, phoneOwner: 'same' })}
+                      testID="appointment-same-client"
+                    />
+                    <Button
+                      label="È un’altra"
+                      variant="secondary"
+                      size="compact"
+                      loading={saving && given.phoneOwner === 'other'}
+                      onPress={() => void save({ ...given, phoneOwner: 'other' })}
+                      testID="appointment-other-client"
+                    />
+                  </>
+                ) : asksForce ? (
                   <Button
                     label="Inserisci comunque"
                     variant="dark"
                     size="compact"
                     loading={saving}
-                    onPress={() => void save(true)}
+                    onPress={() => void save({ ...given, force: true })}
                     testID="appointment-force"
                   />
                 ) : undefined
               }>
-              {needsConfirmation ? 'Puoi inserirlo lo stesso: decidi tu.' : failure.message}
+              {asksClient
+                ? 'Il numero l’ha scritto chi si è registrato, e nessuno l’ha verificato. Se è la stessa persona vedrà l’appuntamento nell’app. Se hai un dubbio scegli «È un’altra»: le schede si uniscono anche dopo.'
+                : asksForce
+                  ? 'Puoi inserirlo lo stesso: decidi tu.'
+                  : failure.message}
             </Notice>
           ) : null}
           {service !== undefined && start !== null ? (
@@ -133,7 +171,7 @@ export default function NewAppointmentScreen() {
             label="Salva appuntamento"
             disabled={!canSave}
             loading={saving && !needsConfirmation}
-            onPress={() => void save(false)}
+            onPress={() => void save({})}
             testID="appointment-save"
           />
         </>

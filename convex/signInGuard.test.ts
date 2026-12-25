@@ -1,6 +1,8 @@
+import { hashPassword } from 'better-auth/crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api, components, internal } from './_generated/api';
+import { createAuth, CURRENT_PASSWORD_PATHS } from './auth';
 import { emailKey, LOCK_MS, MAX_ATTEMPTS } from './signInGuard';
 import { at, FIRST_PAGE, setupShop, signIn } from './test.setup';
 
@@ -167,5 +169,127 @@ describe('sospensione dopo troppe password sbagliate', () => {
     await shop.t.mutation(internal.signInGuard.purge, {});
     const rows = await shop.t.run(async (ctx) => await ctx.db.query('signInFailures').collect());
     expect(rows.map((row) => row.key)).toEqual([await emailKey('recente@example.com')]);
+  });
+});
+
+describe('la password chiesta a chi è già collegato', () => {
+  const PASSWORD = 'tre-cavalli-verdi-2026';
+  const WRONG = 'non-è-questa-qui';
+  const EMAIL = 'anna@example.com';
+  const APP = 'https://app.example.com';
+
+  beforeEach(() => {
+    vi.stubEnv('BETTER_AUTH_SECRET', 'segreto-di-prova-lungo-abbastanza-per-i-test');
+    vi.stubEnv('CONVEX_SITE_URL', 'https://prova.convex.site');
+    vi.stubEnv('SITE_URL', APP);
+    // Have I Been Pwned: nessuna password risulta rubata.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('')));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  /** Un account vero, collegato passando dalle rotte di Better Auth come fa l'app. */
+  async function signedIn() {
+    const { t } = await setupShop();
+    const hash = await hashPassword(PASSWORD);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const times = { createdAt: now, updatedAt: now };
+      const user: { _id: string } = await ctx.runMutation(components.betterAuth.adapter.create, {
+        input: { model: 'user', data: { name: 'Anna', email: EMAIL, emailVerified: true, ...times } },
+      });
+      await ctx.runMutation(components.betterAuth.adapter.create, {
+        input: {
+          model: 'account',
+          data: {
+            userId: user._id,
+            accountId: user._id,
+            providerId: 'credential',
+            password: hash,
+            ...times,
+          },
+        },
+      });
+    });
+    let calls = 0;
+    const send = (path: string, body: object, cookie = '') =>
+      t.fetch(`/api/auth${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: APP,
+          'Better-Auth-Cookie': cookie,
+          // Un indirizzo inventato ogni volta: il freno per IP non deve entrarci.
+          'X-Forwarded-For': `10.0.0.${++calls}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const response = await send('/sign-in/email', { email: EMAIL, password: PASSWORD });
+    expect(response.status).toBe(200);
+    const cookie = (response.headers.get('set-better-auth-cookie') ?? '')
+      .split(/,(?=[^;]+?=)/)
+      .map((item) => item.split(';')[0].trim())
+      .join('; ');
+    return async (path: string, body: object) => {
+      const result = await send(path, body, cookie);
+      const { code } = ((await result.json()) ?? {}) as { code?: string };
+      return { status: result.status, code };
+    };
+  }
+
+  const change = (currentPassword: string, newPassword = 'quattro-gatti-blu-2026') =>
+    ['/change-password', { currentPassword, newPassword }] as const;
+
+  it('dopo cinque errori, su qualunque rotta, sospende anche la password giusta', async () => {
+    const send = await signedIn();
+    const wrong = [
+      change(WRONG),
+      ['/two-factor/enable', { password: WRONG }],
+      ['/two-factor/disable', { password: WRONG }],
+      ['/two-factor/generate-backup-codes', { password: WRONG }],
+      ['/two-factor/get-totp-uri', { password: WRONG }],
+    ] as const;
+    expect(wrong).toHaveLength(MAX_ATTEMPTS);
+    for (const [path, body] of wrong) {
+      expect(await send(path, body)).toEqual({ status: 400, code: 'INVALID_PASSWORD' });
+    }
+    expect(await send(...change(PASSWORD))).toEqual({ status: 429, code: 'ACCOUNT_LOCKED' });
+    for (const path of ['/two-factor/disable', '/verify-password', '/delete-user']) {
+      expect(await send(path, { password: PASSWORD })).toEqual({ status: 429, code: 'ACCOUNT_LOCKED' });
+    }
+    // È lo stesso conteggio dell'accesso.
+    expect((await send('/sign-in/email', { email: EMAIL, password: PASSWORD })).code).toBe('ACCOUNT_LOCKED');
+  });
+
+  it('con la password giusta funziona come prima, e gli errori si azzerano', async () => {
+    const send = await signedIn();
+    for (let index = 1; index < MAX_ATTEMPTS; index++) await send(...change(WRONG));
+    expect((await send('/two-factor/enable', { password: PASSWORD })).status).toBe(200);
+    for (let index = 1; index < MAX_ATTEMPTS; index++) await send(...change(WRONG));
+    expect((await send(...change(PASSWORD))).status).toBe(200);
+  });
+
+  it('ogni rotta di Better Auth che chiede la password è contata oppure spenta', async () => {
+    // Se un aggiornamento ne aggiunge una, questo test fallisce finché non la si considera.
+    const known = new Set([
+      ...Object.keys(CURRENT_PASSWORD_PATHS),
+      // Qui la password è quella con cui si entra, o una nuova.
+      '/sign-in/email',
+      '/sign-up/email',
+      '/email-otp/reset-password',
+      '/reset-password',
+    ]);
+    const asking = Object.values(createAuth({} as Parameters<typeof createAuth>[0]).api)
+      .map((endpoint) => endpoint as { path?: string; options?: { body?: { shape?: object } } })
+      .filter(({ options }) =>
+        Object.keys(options?.body?.shape ?? {}).some((field) => /password/i.test(field)),
+      )
+      .map(({ path }) => path)
+      .filter((path): path is string => path !== undefined);
+    expect(asking).toContain('/change-password');
+    expect(asking.filter((path) => !known.has(path))).toEqual([]);
   });
 });

@@ -59,6 +59,23 @@ const NEW_PASSWORD_PATHS: Record<string, string> = {
   '/email-otp/reset-password': 'password',
 };
 
+/**
+ * Le rotte che chiedono la password a chi è già collegato, e il campo che la
+ * contiene: un telefono lasciato aperto non basta. Gli errori contano come
+ * quelli dell'accesso, altrimenti da una sessione rubata si potrebbero provare
+ * password all'infinito. Una rotta nuova che chiede la password va aggiunta qui.
+ */
+export const CURRENT_PASSWORD_PATHS: Record<string, string> = {
+  '/change-password': 'currentPassword',
+  '/verify-password': 'password',
+  '/delete-user': 'password',
+  '/email-otp/request-email-change': 'password',
+  '/two-factor/enable': 'password',
+  '/two-factor/disable': 'password',
+  '/two-factor/generate-backup-codes': 'password',
+  '/two-factor/get-totp-uri': 'password',
+};
+
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
 function trustedOrigins(siteUrl: string | undefined): string[] {
@@ -217,11 +234,10 @@ export const createAuthOptions = (
           }
         }
 
-        // Cambiare email o cancellare l'account chiede la password anche a chi
-        // è già collegato: un telefono lasciato aperto non basta.
-        if (path === '/email-otp/request-email-change' || path === '/delete-user') {
+        const currentPasswordField = CURRENT_PASSWORD_PATHS[path];
+        if (currentPasswordField !== undefined) {
           const user = await requireUser();
-          const password = bodyText(body, 'password');
+          const password = bodyText(body, currentPasswordField);
           if (password === null) {
             throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Serve la password.' });
           }

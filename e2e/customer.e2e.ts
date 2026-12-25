@@ -8,6 +8,9 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { formatDateLong } from '../shared/format';
+import { addDays, dateKeyOf } from '../shared/time';
+
 const MAILBOX = process.env.E2E_MAILBOX ?? '';
 const RUN = Date.now().toString(36);
 const NAME = `Prova ${RUN}`;
@@ -178,6 +181,30 @@ test('Milo vede la scheda, l’account e chi ha prenotato', async ({ browser }) 
   await milo.screenshot({ path: 'e2e/.results/schermate/c11-milo-prenotazioni.png' });
   await openAt(milo, '/settings/rules');
   await expect(milo.getByTestId('rules-reminder-24')).toBeVisible({ timeout: 20_000 });
+
+  // Scrivendo a mano nome e numero di chi ha un account, l'app chiede se è la stessa persona.
+  await openAt(milo, '/appointment/new');
+  await milo.getByTestId('client-search').fill(PHONE);
+  await expect(milo.getByTestId(`client-option-${NAME}`)).toContainText('ha un account');
+  await milo.getByTestId('client-option-new').click();
+  await milo.getByTestId('new-client-name').fill(NAME);
+  const slot = milo.locator('[data-testid^="slot-"]').first();
+  let day = dateKeyOf(Date.now());
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    day = addDays(day, 1);
+    await milo.getByTestId('appointment-change-day').click();
+    const cell = milo.getByRole('button', { name: formatDateLong(day), exact: true });
+    if (!(await cell.isVisible())) await milo.getByLabel('Mese successivo').click();
+    await cell.click();
+    if (await slot.isVisible().catch(() => false)) break;
+  }
+  await slot.click();
+  await milo.getByTestId('appointment-save').click();
+  await expect(milo.getByTestId('appointment-same-client')).toBeVisible();
+  await milo.waitForTimeout(400);
+  await milo.screenshot({ path: 'e2e/.results/schermate/c12-milo-stessa-persona.png' });
+  await milo.getByTestId('appointment-other-client').click();
+  await expect(milo.getByTestId('toast')).toContainText('Appuntamento salvato');
   await context.close();
 });
 

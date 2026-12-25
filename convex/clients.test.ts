@@ -96,7 +96,7 @@ describe('clients', () => {
     expect(seen).toEqual(['Aldo', 'Bruno', 'Carlo', 'Dario', 'Ezio', 'Luca Rossi', 'Nicolò Sartori']);
   });
 
-  it('l’elenco porta solo nome, telefono e assenze: note ed email restano sul server', async () => {
+  it('l’elenco porta solo nome, telefono, assenze e se c’è un account: note ed email restano sul server', async () => {
     const shop = await setupShop();
     await shop.milo.mutation(api.clients.update, {
       id: shop.clients.luca,
@@ -105,7 +105,13 @@ describe('clients', () => {
       email: 'luca@example.com',
       notes: 'Allergico al lattice',
     });
-    const row = { _id: shop.clients.luca, name: 'Luca Rossi', phone: '+393330000001', noShowCount: 0 };
+    const row = {
+      _id: shop.clients.luca,
+      name: 'Luca Rossi',
+      phone: '+393330000001',
+      noShowCount: 0,
+      hasAccount: false,
+    };
     const listed = await shop.milo.query(api.clients.list, { search: 'luca', paginationOpts: FIRST_PAGE });
     expect(listed.page).toEqual([row]);
     expect(await shop.milo.query(api.clients.suggest, { search: 'luca' })).toEqual([row]);

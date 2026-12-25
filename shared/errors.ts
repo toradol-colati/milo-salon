@@ -10,6 +10,8 @@ export type AppErrorCode =
   | 'OVERLAP'
   | 'OUTSIDE_HOURS'
   | 'BLOCKED'
+  /** Il numero scritto da Milo è di un cliente con un account: deve dire se è la stessa persona. */
+  | 'CONFIRM_CLIENT'
   /** Il cliente deve chiamare il negozio: preavviso scaduto, troppe assenze, prenotazioni chiuse. */
   | 'CALL_SHOP'
   /** Troppe operazioni in poco tempo. */

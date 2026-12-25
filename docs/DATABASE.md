@@ -153,6 +153,18 @@ Indici `by_key` e `by_updatedAt`.
 
 Contatori contro gli abusi (`convex/lib/limits.ts`): codici per indirizzo e in totale, registrazioni, prenotazioni e modifiche di un cliente in un giorno. `key` non contiene indirizzi in chiaro, `count` conta fra `since` e `until`; scaduto il periodo la riga si cancella. Indici `by_key` e `by_until`.
 
+### `restrictions`
+
+Chi ha cancellato l'account mentre poteva prenotare solo chiamando (`convex/lib/accounts.ts`). Registrandosi di nuovo con la stessa email, blocco e assenze passano sulla scheda nuova e la riga sparisce.
+
+| Campo | Tipo | Note |
+| --- | --- | --- |
+| `key` | testo | Impronta SHA-256 dell'email |
+| `bookingBlocked`, `noShowCount` | vero/falso, numero | Com'erano alla cancellazione |
+| `until` | istante | Dopo 180 giorni (`RESTRICTION_KEEP_DAYS`) la riga viene cancellata |
+
+Indici `by_key` e `by_until`.
+
 ### Tabelle dell'accesso
 
 Utenti, sessioni, password (solo l'hash, mai in chiaro), chiavi della verifica in due passaggi (cifrate) e limiti sui tentativi stanno in tabelle separate, gestite dal componente Better Auth di Convex (`user`, `session`, `account`, `verification`, `twoFactor`, `jwks`, `rateLimit`). Il codice dell'app non le legge e non le scrive direttamente: ci passa solo attraverso Better Auth.
@@ -195,7 +207,7 @@ Sono misure larghe per un negozio con un solo operatore; se servisse di più si 
 
 `convex/crons.ts` lancia alle 2 UTC:
 
-- ogni notte: cestino oltre 30 giorni, registro oltre 365, tentativi di accesso fermi da un giorno, sessioni e codici scaduti;
+- ogni notte: cestino oltre 30 giorni, registro oltre 365, tentativi di accesso fermi da un giorno, sessioni e codici scaduti, blocchi di ex clienti oltre 180;
 - ogni lunedì: account mai confermati (dopo 7 giorni) o senza profilo (dopo 30), e schede senza appuntamenti da più di `retentionMonths`, che passano nel cestino.
 
 Ogni 15 minuti partono i promemoria.

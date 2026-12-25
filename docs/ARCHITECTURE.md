@@ -100,7 +100,7 @@ Stanno in `convex/lib/schedule.ts` e `shared/slots.ts`.
 - Spostare mantiene la durata. Cambiare servizio ricalcola la fine e controlla che non invada l'appuntamento dopo.
 - Rimettere in agenda un appuntamento disdetto è permesso solo se l'orario è ancora libero.
 
-Gli errori previsti (`OVERLAP`, `OUTSIDE_HOURS`, `BLOCKED`, `INVALID`, `NOT_FOUND`, `UNAUTHENTICATED`, `FORBIDDEN`) viaggiano come `ConvexError` con un codice e un messaggio in italiano già pronto da mostrare (`shared/errors.ts`, `src/lib/errors.ts`).
+Gli errori previsti (`OVERLAP`, `OUTSIDE_HOURS`, `BLOCKED`, `INVALID`, `NOT_FOUND`, `CONFIRM_CLIENT`, `UNAUTHENTICATED`, `FORBIDDEN`) viaggiano come `ConvexError` con un codice e un messaggio in italiano già pronto da mostrare (`shared/errors.ts`, `src/lib/errors.ts`).
 
 ## Come prenota un cliente
 
@@ -109,7 +109,7 @@ Gli errori previsti (`OVERLAP`, `OUTSIDE_HOURS`, `BLOCKED`, `INVALID`, `NOT_FOUN
 3. `booking:create` ricontrolla tutto nella stessa transazione che salva: orario ancora libero, anticipo, orizzonte, numero massimo di appuntamenti, blocco di Milo, assenze. Un cliente non può forzare nulla.
 4. Spostare e disdire (`booking:move`, `booking:cancel`) valgono solo sui propri appuntamenti ed entro il preavviso.
 
-Registrandosi nasce la scheda in rubrica. Il telefono non è verificato, quindi se il numero è già di una scheda **non** le si aggancia da sola: chi conoscesse il numero di un altro ne vedrebbe lo storico. Milo trova l'avviso «ha lo stesso numero» e unisce le due schede quando è sicuro.
+Registrandosi nasce la scheda in rubrica. Il telefono non è verificato, quindi se il numero è già di una scheda **non** le si aggancia da sola: chi conoscesse il numero di un altro ne vedrebbe lo storico. Milo trova l'avviso «ha lo stesso numero» e unisce le due schede quando è sicuro. Se prende un appuntamento scrivendo quel numero, il server gli chiede prima se è la stessa persona (`CONFIRM_CLIENT`).
 
 ## Le email
 

@@ -198,6 +198,20 @@ export default defineSchema({
     .index('by_updatedAt', ['updatedAt']),
 
   /**
+   * Chi ha cancellato l'account mentre poteva prenotare solo chiamando: senza,
+   * basterebbe registrarsi di nuovo per ripartire da zero. Dell'email si salva
+   * solo l'impronta, e per un tempo limitato (RESTRICTION_KEEP_DAYS).
+   */
+  restrictions: defineTable({
+    key: v.string(),
+    bookingBlocked: v.boolean(),
+    noShowCount: v.number(),
+    until: v.number(),
+  })
+    .index('by_key', ['key'])
+    .index('by_until', ['until']),
+
+  /**
    * Contatori contro gli abusi: codici inviati, prenotazioni in un giorno
    * (convex/lib/limits.ts). Le chiavi non contengono indirizzi in chiaro.
    */
