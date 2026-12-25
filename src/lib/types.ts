@@ -10,3 +10,7 @@ export type AppointmentStatus = AgendaAppointment['status'];
 export type Service = FunctionReturnType<typeof api.services.list>[number];
 export type Client = FunctionReturnType<typeof api.clients.suggest>[number];
 export type Settings = FunctionReturnType<typeof api.settings.get>;
+export type ShopWindow = FunctionReturnType<typeof api.booking.shop>;
+export type CustomerAppointment = FunctionReturnType<
+  typeof api.customer.appointments
+>['upcoming'][number];

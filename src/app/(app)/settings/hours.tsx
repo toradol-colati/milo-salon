@@ -9,7 +9,7 @@ import { ChevronDownIcon, ChevronUpIcon, PlusIcon, TrashIcon } from '@/component
 import { goBack, Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { TimeField } from '@/components/time-field';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import { colors, radius, spacing } from '@/theme';
@@ -55,7 +55,7 @@ function describeDay(bands: OpeningBand[]): string {
 }
 
 export default function HoursScreen() {
-  const settings = useStaffQuery(api.settings.get);
+  const settings = useSessionQuery(api.settings.get);
   if (settings === undefined) {
     return (
       <Screen header={<ScreenHeader title="Orari di apertura" />}>

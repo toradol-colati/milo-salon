@@ -21,7 +21,7 @@ import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { countNoShows, STATUS } from '@/lib/appointments';
 import { callPhone } from '@/lib/call';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useNow } from '@/lib/now';
 import type { AppointmentStatus } from '@/lib/types';
@@ -39,8 +39,8 @@ export default function AppointmentScreen() {
   const appointmentId = id as Id<'appointments'>;
   const now = useNow();
   const feedback = useFeedback();
-  const appointment = useStaffQuery(api.appointments.get, { id: appointmentId });
-  const services = useStaffQuery(api.services.list, {});
+  const appointment = useSessionQuery(api.appointments.get, { id: appointmentId });
+  const services = useSessionQuery(api.services.list, {});
   const setStatus = useMutation(api.appointments.setStatus);
   const update = useMutation(api.appointments.update);
 
@@ -125,6 +125,9 @@ export default function AppointmentScreen() {
           <AppText>
             {service.name} · {formatDuration((appointment.end - appointment.start) / MINUTE_MS)}
           </AppText>
+          {appointment.source === 'app' ? (
+            <AppText variant="small">Prenotato dal cliente nell’app</AppText>
+          ) : null}
         </View>
         {status === 'confirmed' && services !== undefined ? (
           changingService ? (
@@ -256,7 +259,9 @@ export default function AppointmentScreen() {
               onConfirm={() =>
                 void changeStatus(
                   'cancelled_by_shop',
-                  `Disdetto. L’app non manda messaggi: avvisa tu ${client.name}.`,
+                  client.hasAccount
+                    ? `Disdetto. A ${client.name} arriva un’email tra un minuto.`
+                    : `Disdetto. ${client.name} non usa l’app: avvisa tu.`,
                 )
               }
               testID="appointment-cancel"

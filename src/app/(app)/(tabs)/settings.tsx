@@ -2,9 +2,10 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 
 import { Button } from '@/components/button';
-import { CardList, ListRow } from '@/components/card';
+import { Badge, CardList, ListRow } from '@/components/card';
 import { useFeedback } from '@/components/feedback';
 import {
+  CalendarCheckIcon,
   CalendarClockIcon,
   ClockIcon,
   HistoryIcon,
@@ -17,15 +18,15 @@ import {
 import { Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { authClient, signOut as signOutHere } from '@/lib/auth-client';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { api } from '@convex/_generated/api';
+import { TRASH_DAYS } from '@shared/defaults';
 
 export default function SettingsScreen() {
   const feedback = useFeedback();
-  const me = useStaffQuery(api.me.get);
-  const settings = useStaffQuery(api.settings.get);
-  const services = useStaffQuery(api.services.list, {});
-  const trash = useStaffQuery(api.trash.list, {});
+  const me = useSessionQuery(api.me.get);
+  const settings = useSessionQuery(api.settings.get);
+  const services = useSessionQuery(api.services.list, {});
   const twoFactor = Boolean(authClient.useSession().data?.user.twoFactorEnabled);
 
   async function signOut() {
@@ -64,6 +65,21 @@ export default function SettingsScreen() {
             testID="settings-hours"
           />
           <ListRow
+            icon={CalendarCheckIcon}
+            title="Prenotazioni dei clienti"
+            subtitle="Dall’app, da soli"
+            right={
+              settings ? (
+                <Badge
+                  label={settings.bookingEnabled ? 'Aperte' : 'Chiuse'}
+                  tone={settings.bookingEnabled ? 'green' : 'neutral'}
+                />
+              ) : undefined
+            }
+            onPress={() => router.push('/settings/booking')}
+            testID="settings-booking"
+          />
+          <ListRow
             icon={CalendarClockIcon}
             title="Regole dell’agenda"
             subtitle="Ogni quanto inizia un appuntamento, limiti per i clienti"
@@ -87,8 +103,8 @@ export default function SettingsScreen() {
             title="Accesso e sicurezza"
             subtitle={
               twoFactor
-                ? 'Password e verifica in due passaggi'
-                : 'Password. Verifica in due passaggi non attiva'
+                ? 'Email, password e verifica in due passaggi'
+                : 'Email e password. Verifica in due passaggi non attiva'
             }
             onPress={() => router.push('/settings/security')}
             testID="settings-security"
@@ -96,15 +112,7 @@ export default function SettingsScreen() {
           <ListRow
             icon={TrashIcon}
             title="Cestino"
-            subtitle={
-              trash === undefined
-                ? undefined
-                : trash.length === 0
-                  ? 'Vuoto'
-                  : trash.length === 1
-                    ? '1 scheda eliminata'
-                    : `${trash.length} schede eliminate`
-            }
+            subtitle={`Le schede eliminate negli ultimi ${TRASH_DAYS} giorni`}
             onPress={() => router.push('/settings/trash')}
             testID="settings-trash"
           />

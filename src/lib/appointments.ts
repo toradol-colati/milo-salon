@@ -20,3 +20,12 @@ export function countAppointments(count: number): string {
 export function countNoShows(count: number): string {
   return count === 1 ? '1 assenza' : `${count} assenze`;
 }
+
+/** Lo stato come lo legge il cliente, sul suo storico. Andato tutto bene, non c'è nulla da dire. */
+export const CUSTOMER_STATUS: Record<AppointmentStatus, string | null> = {
+  confirmed: null,
+  completed: null,
+  no_show: 'appuntamento mancato',
+  cancelled_by_shop: 'disdetto dal negozio',
+  cancelled_by_client: 'disdetto da te',
+};

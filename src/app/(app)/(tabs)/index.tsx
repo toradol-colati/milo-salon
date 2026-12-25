@@ -13,7 +13,7 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from '@/
 import { PressableScale, SlideIn, type SlideDirection } from '@/components/motion';
 import { AppText } from '@/components/text';
 import { setAgendaView, showAgendaDate, useAgendaState, type AgendaView } from '@/lib/agenda-store';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { haptics } from '@/lib/haptics';
 import { useNow } from '@/lib/now';
 import { colors, MAX_CONTENT_WIDTH, radius, shadow, spacing } from '@/theme';
@@ -56,11 +56,11 @@ export default function AgendaScreen() {
   }
 
   // Si carica sempre la settimana intera: passare da un giorno all'altro è immediato.
-  const agenda = useStaffQuery(api.agenda.range, {
+  const agenda = useSessionQuery(api.agenda.range, {
     from: dayBounds(weekStart).start,
     to: dayBounds(addDays(weekStart, 6)).end,
   });
-  const settings = useStaffQuery(api.settings.get);
+  const settings = useSessionQuery(api.settings.get);
   const loaded = agenda !== undefined && settings !== undefined;
 
   // L'app è rimasta aperta dalla sera prima: si passa da sola al giorno nuovo.

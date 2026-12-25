@@ -7,9 +7,12 @@ import { Button, HoldButton, IconButton } from '@/components/button';
 import { Badge, Card, CardList, ListRow } from '@/components/card';
 import { clientArgs, ClientForm, type ClientDraft } from '@/components/client-form';
 import { EmptyState, Notice, useFeedback } from '@/components/feedback';
+import { SwitchRow } from '@/components/fields';
 import {
   CalendarPlusIcon,
   DownloadIcon,
+  MailIcon,
+  MergeIcon,
   PencilIcon,
   PhoneIcon,
   TrashIcon,
@@ -20,7 +23,7 @@ import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { countAppointments, countNoShows, STATUS } from '@/lib/appointments';
 import { callPhone } from '@/lib/call';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { fileSlug, shareText } from '@/lib/export';
 import { useBusy } from '@/lib/hooks';
@@ -38,16 +41,19 @@ export default function ClientScreen() {
   const clientId = id as Id<'clients'>;
   const feedback = useFeedback();
   const currentYear = toShopTime(useNow()).year;
-  const record = useStaffQuery(api.clients.get, { id: clientId });
+  const record = useSessionQuery(api.clients.get, { id: clientId });
   const updateClient = useMutation(api.clients.update);
   const removeClient = useMutation(api.clients.remove);
   const restoreClient = useMutation(api.trash.restore);
   const exportClient = useMutation(api.clients.exportData);
+  const mergeClients = useMutation(api.clients.merge);
+  const setBookingBlocked = useMutation(api.clients.setBookingBlocked);
 
   const [draft, setDraft] = useState<ClientDraft | null>(null);
   const [saving, runSave] = useBusy();
   const [removing, runRemove] = useBusy();
   const [exporting, runExport] = useBusy();
+  const [merging, runMerge] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
   if (record === undefined) {
@@ -70,7 +76,7 @@ export default function ClientScreen() {
     );
   }
 
-  const { client, history } = record;
+  const { client, history, duplicates } = record;
 
   const save = () =>
     runSave(async () => {
@@ -110,6 +116,25 @@ export default function ClientScreen() {
         setFailure(reportError(error));
       }
     });
+
+  const merge = (from: Id<'clients'>) =>
+    runMerge(async () => {
+      setFailure(null);
+      try {
+        await mergeClients({ from, into: clientId });
+        feedback.toast('Schede unite');
+      } catch (error) {
+        setFailure(reportError(error));
+      }
+    });
+
+  const setAllowed = async (allowed: boolean) => {
+    try {
+      await setBookingBlocked({ id: clientId, blocked: !allowed });
+    } catch (error) {
+      feedback.toast(reportError(error).message, { tone: 'error' });
+    }
+  };
 
   const exportData = () =>
     runExport(async () => {
@@ -156,6 +181,7 @@ export default function ClientScreen() {
         }>
         <ClientForm
           value={draft}
+          hasAccount={client.hasAccount}
           onChange={(next) => {
             setDraft(next);
             setFailure(null);
@@ -208,8 +234,37 @@ export default function ClientScreen() {
         ) : (
           <ListRow icon={PhoneIcon} title="Senza telefono" subtitle="Aggiungilo con la matita in alto" />
         )}
-        {client.email ? <ListRow title={client.email} subtitle="Email" /> : null}
+        {client.email ? (
+          <ListRow
+            icon={MailIcon}
+            title={client.email}
+            subtitle={client.hasAccount ? 'Con questa email entra nell’app' : 'Email'}
+          />
+        ) : null}
       </CardList>
+
+      {duplicates.map((other) => (
+        <Notice
+          key={other._id}
+          tone="warning"
+          title={`${other.name} ha lo stesso numero`}
+          actions={
+            client.hasAccount && other.hasAccount ? undefined : (
+              <HoldButton
+                label="Unisci le due schede"
+                icon={MergeIcon}
+                variant="dark"
+                loading={merging}
+                onConfirm={() => void merge(other._id)}
+                testID="client-merge"
+              />
+            )
+          }>
+          {client.hasAccount && other.hasAccount
+            ? 'Hanno tutti e due un account: sono due clienti diversi, oppure la stessa persona si è registrata due volte.'
+            : 'Se è la stessa persona, uniscile: appuntamenti e note finiscono in questa scheda. Se non sei sicuro chiama il numero: chi si registra può averlo scritto sbagliato.'}
+        </Notice>
+      ))}
 
       {client.notes ? (
         <Section title="Note">
@@ -260,6 +315,19 @@ export default function ClientScreen() {
         ) : null}
       </Section>
 
+      {client.hasAccount ? (
+        <Section title="Prenotazione dall’app">
+          <Card>
+            <SwitchRow
+              label="Può prenotare da solo"
+              detail="Spento, deve chiamarti. Gli appuntamenti già presi restano."
+              value={!client.bookingBlocked}
+              onChange={(allowed) => void setAllowed(allowed)}
+            />
+          </Card>
+        </Section>
+      ) : null}
+
       <Section title="Dati del cliente">
         <CardList>
           <ListRow
@@ -279,7 +347,7 @@ export default function ClientScreen() {
           testID="client-remove"
         />
         <AppText variant="small" style={styles.center}>
-          {`La scheda va nel cestino con ${history.length === 1 ? 'il suo appuntamento' : 'i suoi appuntamenti'}: per ${TRASH_DAYS} giorni si può riprendere dalle Impostazioni.`}
+          {`La scheda va nel cestino con ${history.length === 1 ? 'il suo appuntamento' : 'i suoi appuntamenti'}: per ${TRASH_DAYS} giorni si può riprendere dalle Impostazioni.${client.hasAccount ? ' Intanto non può prenotare; dopo si cancella anche il suo account.' : ''}`}
         </AppText>
       </Section>
       </Reveal>

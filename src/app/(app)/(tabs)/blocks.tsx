@@ -7,7 +7,7 @@ import { CardList, CardListSkeleton, ListRow } from '@/components/card';
 import { EmptyState, useFeedback } from '@/components/feedback';
 import { CalendarOffIcon, ClockIcon, TrashIcon } from '@/components/icons';
 import { Screen, ScreenHeader, Section } from '@/components/screen';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError } from '@/lib/errors';
 import { useNow } from '@/lib/now';
 import type { AgendaBlock } from '@/lib/types';
@@ -34,7 +34,7 @@ export default function BlocksScreen() {
   const now = useNow();
   const feedback = useFeedback();
   // Dall'inizio di oggi: l'argomento resta fermo per tutta la giornata.
-  const blocks = useStaffQuery(api.blocks.list, { from: dayBounds(dateKeyOf(now)).start });
+  const blocks = useSessionQuery(api.blocks.list, { from: dayBounds(dateKeyOf(now)).start });
   const removeBlock = useMutation(api.blocks.remove);
   const createBlock = useMutation(api.blocks.create);
 

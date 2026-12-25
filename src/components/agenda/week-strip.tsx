@@ -10,6 +10,7 @@ import Animated, {
 
 import { PressableScale } from '@/components/motion';
 import { AppText } from '@/components/text';
+import { countAppointments } from '@/lib/appointments';
 import { haptics } from '@/lib/haptics';
 import { colors, fonts, motion, radius, spacing } from '@/theme';
 import { formatDateLong } from '@shared/format';
@@ -22,8 +23,10 @@ type Props = {
   weekStart: DateKey;
   selected: DateKey;
   today: DateKey;
-  /** Quanti appuntamenti ha ogni giorno: sotto il numero compare un puntino. */
+  /** Quanti appuntamenti (o orari liberi) ha ogni giorno: sotto il numero compare un puntino. */
   counts: Record<DateKey, number>;
+  /** Come leggere il conteggio a chi usa un lettore di schermo. */
+  describe?: (count: number) => string;
   onSelect: (dateKey: DateKey) => void;
 };
 
@@ -31,7 +34,7 @@ type Props = {
  * I sette giorni della settimana, per passare da un giorno all'altro con un
  * tocco. Il cerchio scuro scivola sul giorno scelto.
  */
-export function WeekStrip({ weekStart, selected, today, counts, onSelect }: Props) {
+export function WeekStrip({ weekStart, selected, today, counts, describe = countAppointments, onSelect }: Props) {
   const days = WEEKDAY_INITIALS.map((_, index) => addDays(weekStart, index));
   const selectedIndex = days.indexOf(selected);
   const [width, setWidth] = useState(0);
@@ -60,7 +63,7 @@ export function WeekStrip({ weekStart, selected, today, counts, onSelect }: Prop
           <PressableScale
             key={dateKey}
             accessibilityRole="button"
-            accessibilityLabel={`${formatDateLong(dateKey)}, ${count === 1 ? '1 appuntamento' : `${count} appuntamenti`}`}
+            accessibilityLabel={`${formatDateLong(dateKey)}, ${describe(count)}`}
             accessibilityState={{ selected: isSelected }}
             onPress={() => {
               if (!isSelected) haptics.select();

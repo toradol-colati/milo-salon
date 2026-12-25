@@ -24,6 +24,7 @@ export default defineConfig({
     viewport: { width: 390, height: 844 },
     locale: 'it-IT',
     timezoneId: 'Europe/Rome',
+    actionTimeout: 10_000,
     trace: 'off',
   },
   webServer: {

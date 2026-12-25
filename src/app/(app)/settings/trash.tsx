@@ -16,7 +16,7 @@ import { Reveal } from '@/components/motion';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
 import { countAppointments } from '@/lib/appointments';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import { useNow } from '@/lib/now';
@@ -39,7 +39,7 @@ function describeExpiry(expiresAt: number, now: number): string {
 export default function TrashScreen() {
   const feedback = useFeedback();
   const now = useNow();
-  const items = useStaffQuery(api.trash.list, {});
+  const items = useSessionQuery(api.trash.list, {});
   const restore = useMutation(api.trash.restore);
   const erase = useMutation(api.trash.erase);
   const [openId, setOpenId] = useState<Id<'trash'> | null>(null);

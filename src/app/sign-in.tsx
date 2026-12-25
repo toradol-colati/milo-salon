@@ -1,34 +1,48 @@
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Button, IconButton } from '@/components/button';
+import {
+  Brand,
+  CODE_LENGTH,
+  CodeField,
+  codeSentTo,
+  EmailCodeForm,
+  EmailField,
+  PasswordField,
+} from '@/components/auth-form';
+import { Button } from '@/components/button';
 import { Notice } from '@/components/feedback';
 import { TextField, type TextFieldRef } from '@/components/fields';
-import { EyeIcon, EyeOffIcon, ScissorsIcon, ShieldCheckIcon } from '@/components/icons';
+import { MailIcon, ScissorsIcon, ShieldCheckIcon } from '@/components/icons';
 import { Reveal } from '@/components/motion';
-import { Screen } from '@/components/screen';
-import { AppText } from '@/components/text';
+import { Screen, ScreenHeader } from '@/components/screen';
+import { confirmCode, normalizeEmail, requestCode, signIn } from '@/lib/account';
 import { authClient, useEndedElsewhere } from '@/lib/auth-client';
 import { describeAuthError, type AuthFailure } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { useBusy } from '@/lib/hooks';
-import { colors, radius, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
-const CODE_LENGTH = 6;
-
-/** Primo passo: email e password. Secondo, solo se attivato: il codice dell'app di autenticazione. */
-type Step = 'password' | 'code' | 'backup';
+/**
+ * Primo passo: email e password. Poi, solo se serve: il codice dell'app di
+ * autenticazione (`code`, `backup`), oppure quello per confermare l'email di
+ * chi si era registrato senza finire (`verify`).
+ */
+type Step = 'password' | 'code' | 'backup' | 'verify';
 
 export default function SignInScreen() {
-  const [step, setStep] = useState<Step>('password');
+  // Chi arriva da «Password dimenticata» con la verifica attiva riparte dal codice.
+  const params = useLocalSearchParams<{ step?: string }>();
+  const [step, setStep] = useState<Step>(params.step === 'code' ? 'code' : 'password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [busy, run] = useBusy();
   const [error, setError] = useState<string | null>(null);
   const passwordInput = useRef<TextFieldRef>(null);
   const endedElsewhere = useEndedElsewhere();
+  const address = normalizeEmail(email);
 
   const fail = (failure: AuthFailure | null | undefined) => {
     haptics.error();
@@ -41,24 +55,28 @@ export default function SignInScreen() {
     setError(null);
   };
 
-  const canSubmit = email.trim().length > 0 && password.length > 0;
+  const canSubmit = address.length > 0 && password.length > 0;
 
   const submitPassword = () =>
     run(async () => {
       if (!canSubmit) return;
       setError(null);
-      try {
-        const result = await authClient.signIn.email({ email: email.trim().toLowerCase(), password });
-        if (result.error) {
-          fail(result.error);
-        } else if ((result.data as { twoFactorRedirect?: boolean }).twoFactorRedirect) {
-          goTo('code');
-        }
-        // Se l'accesso riesce non c'è altro da fare: la navigazione passa da sola all'agenda.
-      } catch {
-        fail(null);
+      const { failure, next } = await signIn(address, password);
+      if (failure?.code === 'EMAIL_NOT_VERIFIED') {
+        const refused = await requestCode(address);
+        if (refused) fail(refused);
+        else goTo('verify');
+      } else if (failure) {
+        fail(failure);
+      } else if (next === 'second-step') {
+        goTo('code');
       }
+      // Se l'accesso riesce non c'è altro da fare: la navigazione cambia da sola.
     });
+
+  const verifyEmail = async (otp: string) =>
+    (await confirmCode({ email: address, otp, password })) ??
+    (await signIn(address, password)).failure;
 
   const submitCode = (value: string) =>
     run(async () => {
@@ -79,25 +97,34 @@ export default function SignInScreen() {
       }
     });
 
+  if (step === 'verify') {
+    return (
+      <Screen contentStyle={styles.content}>
+        <Reveal key="verify" style={styles.step}>
+          <Brand icon={MailIcon} title="Conferma la tua email">
+            {codeSentTo(address)}
+          </Brand>
+          <EmailCodeForm
+            email={address}
+            confirm={verifyEmail}
+            onBack={() => goTo('password')}
+            backLabel="Torna all’accesso"
+          />
+        </Reveal>
+      </Screen>
+    );
+  }
+
   if (step !== 'password') {
     const backup = step === 'backup';
     return (
       <Screen contentStyle={styles.content}>
         <Reveal key={step} style={styles.step}>
-          <View style={styles.brand}>
-            <View style={styles.mark}>
-              <ShieldCheckIcon color={colors.accent} size={30} strokeWidth={2} />
-            </View>
-            <AppText accessibilityRole="header" variant="title" style={styles.center}>
-              Verifica in due passaggi
-            </AppText>
-            <AppText color={colors.muted} style={styles.center}>
-              {backup
-                ? 'Scrivi uno dei codici di riserva che hai messo da parte quando hai attivato la verifica. Ogni codice vale una volta sola.'
-                : 'Apri l’app di autenticazione sul telefono e scrivi il codice di 6 cifre di Milo Salon.'}
-            </AppText>
-          </View>
-
+          <Brand icon={ShieldCheckIcon} title="Verifica in due passaggi">
+            {backup
+              ? 'Scrivi uno dei codici di riserva che hai messo da parte quando hai attivato la verifica. Ogni codice vale una volta sola.'
+              : 'Apri l’app di autenticazione sul telefono e scrivi il codice di 6 cifre di Milo Salon.'}
+          </Brand>
           <View style={styles.form}>
             {backup ? (
               <TextField
@@ -114,24 +141,11 @@ export default function SignInScreen() {
                 testID="sign-in-backup-code"
               />
             ) : (
-              <TextField
+              <CodeField
                 key="code"
-                label="Codice"
                 value={code}
-                onChangeText={(text) => {
-                  const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
-                  setCode(digits);
-                  // Scritta l'ultima cifra si prosegue da soli.
-                  if (digits.length === CODE_LENGTH) void submitCode(digits);
-                }}
-                inputMode="numeric"
-                keyboardType="number-pad"
-                autoComplete="one-time-code"
-                textContentType="oneTimeCode"
-                autoFocus
-                maxLength={CODE_LENGTH}
-                returnKeyType="go"
-                onSubmitEditing={() => void submitCode(code)}
+                onChange={setCode}
+                onComplete={(value) => void submitCode(value)}
                 testID="sign-in-code"
               />
             )}
@@ -164,16 +178,10 @@ export default function SignInScreen() {
   }
 
   return (
-    <Screen contentStyle={styles.content}>
-      <View style={styles.brand}>
-        <View style={styles.mark}>
-          <ScissorsIcon color={colors.accent} size={30} strokeWidth={2} />
-        </View>
-        <AppText accessibilityRole="header" variant="title">
-          Milo Salon
-        </AppText>
-        <AppText color={colors.muted}>L’agenda del negozio</AppText>
-      </View>
+    <Screen header={<ScreenHeader title="" />} contentStyle={styles.content}>
+      <Brand icon={ScissorsIcon} title="Accedi">
+        Entra con l’email e la password del tuo account.
+      </Brand>
 
       <View style={styles.form}>
         {endedElsewhere ? (
@@ -182,43 +190,18 @@ export default function SignInScreen() {
             servono email e password.
           </Notice>
         ) : null}
-        <TextField
-          label="Email"
+        <EmailField
           value={email}
           onChangeText={setEmail}
-          autoCapitalize="none"
-          autoComplete="email"
-          autoCorrect={false}
-          inputMode="email"
-          keyboardType="email-address"
-          textContentType="username"
-          returnKeyType="next"
-          submitBehavior="submit"
           onSubmitEditing={() => passwordInput.current?.focus()}
           testID="sign-in-email"
         />
-        <TextField
+        <PasswordField
           ref={passwordInput}
-          label="Password"
           value={password}
           onChangeText={setPassword}
-          secureTextEntry={!showPassword}
-          autoCapitalize="none"
-          autoComplete="current-password"
-          autoCorrect={false}
-          textContentType="password"
-          returnKeyType="go"
           onSubmitEditing={() => void submitPassword()}
           testID="sign-in-password"
-          right={
-            <IconButton
-              icon={showPassword ? EyeOffIcon : EyeIcon}
-              label={showPassword ? 'Nascondi la password' : 'Mostra la password'}
-              color={colors.muted}
-              onPress={() => setShowPassword((shown) => !shown)}
-              style={styles.eye}
-            />
-          }
         />
         {error ? <Notice tone="danger">{error}</Notice> : null}
         <Button
@@ -228,12 +211,23 @@ export default function SignInScreen() {
           onPress={() => void submitPassword()}
           testID="sign-in-submit"
         />
+        <Button
+          label="Password dimenticata"
+          variant="ghost"
+          size="compact"
+          onPress={() =>
+            router.push({ pathname: '/forgot-password', params: address ? { email: address } : {} })
+          }
+          testID="sign-in-forgot"
+        />
+        <Button
+          label="Non hai un account? Registrati"
+          variant="ghost"
+          size="compact"
+          onPress={() => router.replace('/sign-up')}
+          testID="sign-in-sign-up"
+        />
       </View>
-
-      <AppText variant="small" style={styles.center}>
-        L’account lo crea chi gestisce l’app. Se hai dimenticato la password, o hai perso il
-        telefono con i codici, può rimetterti dentro lui.
-      </AppText>
     </Screen>
   );
 }
@@ -243,21 +237,9 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     maxWidth: 440,
-    paddingTop: spacing.xxl,
+    paddingTop: spacing.lg,
     gap: spacing.xxl,
   },
   step: { gap: spacing.xxl },
-  brand: { alignItems: 'center', gap: spacing.xs },
-  mark: {
-    width: 68,
-    height: 68,
-    borderRadius: radius.card,
-    backgroundColor: colors.inkStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
   form: { gap: spacing.lg },
-  eye: { marginRight: -spacing.md },
-  center: { textAlign: 'center' },
 });

@@ -13,7 +13,7 @@ import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { SlotPicker } from '@/components/slot-picker';
 import { AppText } from '@/components/text';
 import { showAgendaDate } from '@/lib/agenda-store';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import { useNow } from '@/lib/now';
@@ -31,8 +31,8 @@ export default function NewAppointmentScreen() {
   const params = useLocalSearchParams<{ date?: string; start?: string; clientId?: string }>();
   const now = useNow();
   const feedback = useFeedback();
-  const services = useStaffQuery(api.services.list, {});
-  const preset = useStaffQuery(
+  const services = useSessionQuery(api.services.list, {});
+  const preset = useSessionQuery(
     api.clients.get,
     params.clientId ? { id: params.clientId as Id<'clients'> } : 'skip',
   );

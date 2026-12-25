@@ -15,7 +15,7 @@ import { TimeField } from '@/components/time-field';
 import { showAgendaDate } from '@/lib/agenda-store';
 import { countAppointments } from '@/lib/appointments';
 import { callPhone } from '@/lib/call';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useNow } from '@/lib/now';
 import { spacing } from '@/theme';
@@ -74,7 +74,7 @@ export default function NewBlockScreen() {
       ? { start: fromShopTime(dateKey, startMinutes), end: fromShopTime(dateKey, endMinutes) }
       : { start: dayBounds(range.from).start, end: dayBounds(range.to).end };
   const isValid = interval.end > interval.start;
-  const affected = useStaffQuery(api.blocks.affected, isValid ? interval : 'skip');
+  const affected = useSessionQuery(api.blocks.affected, isValid ? interval : 'skip');
   const dayCount = diffDays(range.from, range.to) + 1;
 
   async function save(cancelAppointments: boolean) {
@@ -222,8 +222,8 @@ export default function NewBlockScreen() {
           <Notice
             tone="warning"
             title={`${countAppointments(affected.length)} ${affected.length === 1 ? 'cade' : 'cadono'} in questo periodo`}>
-            Puoi disdirli adesso oppure lasciarli dove sono. In ogni caso avvisa tu i clienti:
-            l’app non manda ancora messaggi.
+            Puoi disdirli adesso oppure lasciarli dove sono. Se li disdici, chi ha un account
+            riceve un’email; gli altri avvisali tu.
           </Notice>
           <CardList>
             {affected.map((appointment) => (

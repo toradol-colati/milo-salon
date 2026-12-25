@@ -6,18 +6,20 @@ import { Notice, useFeedback } from '@/components/feedback';
 import { Chip, ChipGroup, FormSkeleton } from '@/components/fields';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import type { Settings } from '@/lib/types';
 import { api } from '@convex/_generated/api';
-import { SLOT_STEP_OPTIONS } from '@shared/defaults';
+import { DEFAULT_REMINDER_HOURS, SLOT_STEP_OPTIONS } from '@shared/defaults';
 import { formatDuration, formatMinutes } from '@shared/format';
 
 const ADVANCE_OPTIONS = [0, 30, 60, 120, 240, 24 * 60];
 const NOTICE_OPTIONS = [0, 60, 120, 180, 360, 12 * 60, 24 * 60];
 const HORIZON_OPTIONS = [7, 14, 30, 60, 90];
 const MAX_BOOKINGS_OPTIONS = [1, 2, 3, 5];
+const NO_SHOW_OPTIONS = [0, 2, 3, 5];
+const REMINDER_OPTIONS = [0, 3, 24, 48];
 
 type Rules = Pick<
   Settings,
@@ -26,7 +28,8 @@ type Rules = Pick<
   | 'cancellationNoticeMinutes'
   | 'bookingHorizonDays'
   | 'maxFutureBookingsPerClient'
->;
+> &
+  Required<Pick<Settings, 'noShowLimit' | 'reminderHours'>>;
 
 /** Le scelte proposte, più il valore salvato se non è tra quelle. */
 function withCurrent(options: number[], current: number): number[] {
@@ -69,7 +72,7 @@ function Choice({
 }
 
 export default function RulesScreen() {
-  const settings = useStaffQuery(api.settings.get);
+  const settings = useSessionQuery(api.settings.get);
   if (settings === undefined) {
     return (
       <Screen header={<ScreenHeader title="Regole dell’agenda" />}>
@@ -83,17 +86,20 @@ export default function RulesScreen() {
 function RulesForm({ initial }: { initial: Settings }) {
   const feedback = useFeedback();
   const updateSettings = useMutation(api.settings.update);
-  const [rules, setRules] = useState<Rules>({
+  const [saved] = useState<Rules>({
     slotStepMinutes: initial.slotStepMinutes,
     minAdvanceMinutes: initial.minAdvanceMinutes,
     cancellationNoticeMinutes: initial.cancellationNoticeMinutes,
     bookingHorizonDays: initial.bookingHorizonDays,
     maxFutureBookingsPerClient: initial.maxFutureBookingsPerClient,
+    noShowLimit: initial.noShowLimit ?? 0,
+    reminderHours: initial.reminderHours ?? DEFAULT_REMINDER_HOURS,
   });
+  const [rules, setRules] = useState(saved);
   const [saving, runSave] = useBusy();
   const [failure, setFailure] = useState<Failure | null>(null);
 
-  const changed = (Object.keys(rules) as (keyof Rules)[]).some((key) => rules[key] !== initial[key]);
+  const changed = (Object.keys(rules) as (keyof Rules)[]).some((key) => rules[key] !== saved[key]);
 
   function change(patch: Partial<Rules>) {
     setRules({ ...rules, ...patch });
@@ -141,9 +147,8 @@ function RulesForm({ initial }: { initial: Settings }) {
         testID="rules-step"
       />
 
-      <Notice title="Per quando i clienti prenoteranno da soli">
-        Le regole qui sotto non valgono per gli appuntamenti che inserisci tu. Puoi già deciderle:
-        entreranno in funzione con le prenotazioni dall’app dei clienti.
+      <Notice title="Da qui in giù, solo per chi prenota dall’app">
+        Queste regole non valgono per gli appuntamenti che inserisci tu.
       </Notice>
 
       <Choice
@@ -156,8 +161,8 @@ function RulesForm({ initial }: { initial: Settings }) {
         testID="rules-advance"
       />
       <Choice
-        title="Preavviso per disdire"
-        explanation="Il cliente può disdire da solo fino a questo tempo prima dell’appuntamento. Dopo deve chiamarti."
+        title="Preavviso per spostare o disdire"
+        explanation="Il cliente può spostare o disdire da solo fino a questo tempo prima. Dopo deve chiamarti."
         options={NOTICE_OPTIONS}
         value={rules.cancellationNoticeMinutes}
         format={(option) => (option === 0 ? 'Nessuno' : formatDuration(option))}
@@ -181,6 +186,24 @@ function RulesForm({ initial }: { initial: Settings }) {
         format={String}
         onChange={(maxFutureBookingsPerClient) => change({ maxFutureBookingsPerClient })}
         testID="rules-max"
+      />
+      <Choice
+        title="Assenze"
+        explanation="Dopo queste assenze il cliente non prenota più da solo: deve chiamarti."
+        options={NO_SHOW_OPTIONS}
+        value={rules.noShowLimit}
+        format={(option) => (option === 0 ? 'Nessun limite' : String(option))}
+        onChange={(noShowLimit) => change({ noShowLimit })}
+        testID="rules-no-show"
+      />
+      <Choice
+        title="Promemoria per email"
+        explanation="Quanto prima dell’appuntamento arriva. Ogni cliente può spegnerlo dal suo profilo."
+        options={REMINDER_OPTIONS}
+        value={rules.reminderHours}
+        format={(option) => (option === 0 ? 'Mai' : `${option} ore prima`)}
+        onChange={(reminderHours) => change({ reminderHours })}
+        testID="rules-reminder"
       />
     </Screen>
   );

@@ -11,6 +11,7 @@ import type { FunctionReference, FunctionReturnType, OptionalRestArgs } from 'co
 import { api } from '@convex/_generated/api';
 
 import { convexUrl } from './config';
+import { useKeepWarm } from './query-cache';
 
 /**
  * Convex scrive in console come errore ogni rifiuto del server, anche quelli
@@ -33,14 +34,14 @@ const logger = {
 };
 
 /**
- * Il collegamento a Convex. `expectAuth` tiene ferme le query finché l'accesso
- * non è completato: nessuna richiesta parte senza sapere chi la fa.
+ * Il collegamento a Convex. Parte subito, anche senza un account: chi non è
+ * ancora entrato vede servizi e orari liberi. Le letture che chiedono una
+ * sessione aspettano da sé che ci sia (`useSessionQuery`).
  */
 export const convex =
   convexUrl === undefined
     ? null
     : new ConvexReactClient(convexUrl, {
-        expectAuth: true,
         unsavedChangesWarning: false,
         logger,
       });
@@ -69,23 +70,35 @@ function useOpenSession(): boolean {
 
 /**
  * Come `useQuery`, ma resta in attesa quando non c'è una sessione aperta. Nel
- * momento in cui Milo esce le schermate sono ancora montate per un istante:
+ * momento in cui si esce le schermate sono ancora montate per un istante:
  * senza questo le loro query partirebbero senza identità e darebbero errore.
+ * La risposta resta pronta per qualche minuto dopo aver lasciato la schermata.
  */
-export function useStaffQuery<Query extends FunctionReference<'query'>>(
+export function useSessionQuery<Query extends FunctionReference<'query'>>(
   query: Query,
   ...args: OptionalRestArgs<Query> | ['skip']
 ): FunctionReturnType<Query> | undefined {
   const open = useOpenSession();
   const queryArgs = args[0] === 'skip' || !open ? 'skip' : (args[0] ?? {});
+  useKeepWarm(query, queryArgs as never);
+  return useQuery(query, queryArgs as never);
+}
+
+/** Per le poche letture aperte a tutti (vetrina e orari liberi): non aspetta nessuna sessione. */
+export function usePublicQuery<Query extends FunctionReference<'query'>>(
+  query: Query,
+  ...args: OptionalRestArgs<Query> | ['skip']
+): FunctionReturnType<Query> | undefined {
+  const queryArgs = args[0] === 'skip' ? 'skip' : (args[0] ?? {});
+  useKeepWarm(query, queryArgs as never);
   return useQuery(query, queryArgs as never);
 }
 
 /**
  * Un elenco che arriva a pagine (rubrica, registro): `results` cresce chiamando
- * `loadMore`. Come `useStaffQuery`, resta in attesa quando non c'è una sessione aperta.
+ * `loadMore`. Come `useSessionQuery`, resta in attesa quando non c'è una sessione aperta.
  */
-export function useStaffPaginatedQuery<Query extends PaginatedQueryReference>(
+export function useSessionPaginatedQuery<Query extends PaginatedQueryReference>(
   query: Query,
   args: PaginatedQueryArgs<Query> | 'skip',
   pageSize: number,

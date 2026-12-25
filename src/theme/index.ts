@@ -181,8 +181,6 @@ export const motion = {
   fade: 180,
   /** Il contenuto nuovo che entra di lato cambiando giorno. */
   slide: 220,
-  /** Di quanto entra di lato, in punti. */
-  slideDistance: 28,
   /** Quanto bisogna tenere premuto per confermare un'azione che non si annulla. */
   hold: 900,
   /** Un giro del luccichio sulle sagome di caricamento. */

@@ -10,7 +10,7 @@ import { TextField } from '@/components/fields';
 import { SearchIcon, UserPlusIcon, UsersIcon } from '@/components/icons';
 import { AppText } from '@/components/text';
 import { countNoShows } from '@/lib/appointments';
-import { useStaffPaginatedQuery } from '@/lib/convex';
+import { useSessionPaginatedQuery } from '@/lib/convex';
 import { useDebounced } from '@/lib/hooks';
 import { colors, MAX_CONTENT_WIDTH, radius, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -22,7 +22,7 @@ const PAGE_SIZE = 40;
 export default function ClientsScreen() {
   const [text, setText] = useState('');
   const search = useDebounced(text.trim(), 200);
-  const { results, status, loadMore } = useStaffPaginatedQuery(api.clients.list, { search }, PAGE_SIZE);
+  const { results, status, loadMore } = useSessionPaginatedQuery(api.clients.list, { search }, PAGE_SIZE);
   // Mentre arriva la prima pagina di una nuova ricerca resta a schermo l'elenco di prima.
   const [shown, setShown] = useState<typeof results | undefined>(undefined);
   if (status !== 'LoadingFirstPage' && shown !== results) {

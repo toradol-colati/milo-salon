@@ -7,17 +7,20 @@ import { Notice, useFeedback } from '@/components/feedback';
 import {
   KeyRoundIcon,
   LogOutIcon,
+  MailIcon,
   MonitorSmartphoneIcon,
   ShieldCheckIcon,
 } from '@/components/icons';
 import { Screen, ScreenHeader, Section } from '@/components/screen';
 import { authClient } from '@/lib/auth-client';
+import { useMe } from '@/lib/convex';
 import { describeAuthError } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { useBusy } from '@/lib/hooks';
 
 export default function SecurityScreen() {
   const feedback = useFeedback();
+  const me = useMe();
   const session = authClient.useSession();
   const twoFactor = Boolean(session.data?.user.twoFactorEnabled);
   /** Su quanti dispositivi è aperto l'account; `null` finché il server non risponde. */
@@ -60,6 +63,13 @@ export default function SecurityScreen() {
     <Screen header={<ScreenHeader title="Accesso e sicurezza" />}>
       <Section title="Per entrare">
         <CardList>
+          <ListRow
+            icon={MailIcon}
+            title="Email"
+            subtitle={me?.email}
+            onPress={() => router.push('/settings/email')}
+            testID="security-email"
+          />
           <ListRow
             icon={KeyRoundIcon}
             title="Password"

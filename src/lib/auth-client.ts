@@ -8,6 +8,8 @@ import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
 import { convexSiteUrl } from './config';
+import { clearQueryCache } from './query-cache';
+import { saveRole } from './role';
 
 /** Lo `scheme` di app.json: con questo nome l'app salva la sessione sul telefono. */
 const scheme = (Constants.expoConfig?.scheme as string | undefined) ?? 'milosalon';
@@ -55,6 +57,9 @@ export function isChangingSession(): boolean {
 
 /** Esce dall'account su questo dispositivo. Non lancia errori: chi la chiama non deve gestirli. */
 export async function signOut(): Promise<void> {
+  // Prima di tutto si dimentica ciò che questo account aveva letto.
+  clearQueryCache();
+  saveRole(null);
   await changingSession(() => authClient.signOut()).catch(() => undefined);
 }
 

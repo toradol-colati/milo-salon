@@ -6,7 +6,7 @@ import { Notice, useFeedback } from '@/components/feedback';
 import { FormSkeleton, TextField } from '@/components/fields';
 import { goBack, Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import type { Settings } from '@/lib/types';
@@ -15,7 +15,7 @@ import { api } from '@convex/_generated/api';
 import { formatPhone } from '@shared/phone';
 
 export default function ShopScreen() {
-  const settings = useStaffQuery(api.settings.get);
+  const settings = useSessionQuery(api.settings.get);
   if (settings === undefined) {
     return (
       <Screen header={<ScreenHeader title="Dati del negozio" />}>
@@ -64,7 +64,7 @@ function ShopForm({ initial }: { initial: Settings }) {
         </>
       }>
       <AppText variant="small">
-        Sono i dati che vedranno i clienti quando potranno prenotare dall’app.
+        Li vede chi apre l’app per prenotare, e stanno in fondo a ogni email.
       </AppText>
       <TextField
         label="Nome del negozio"

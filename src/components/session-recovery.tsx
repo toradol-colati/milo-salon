@@ -127,8 +127,8 @@ function Recovery({ onReconnect }: { onReconnect: () => void }) {
         Mi sto ricollegando
       </AppText>
       <AppText style={styles.center}>
-        Sembra che manchi la connessione. Appena torna, l’agenda riparte da sola: non serve
-        rifare l’accesso.
+        Sembra che manchi la connessione. Appena torna, l’app riparte da sola: non serve rifare
+        l’accesso.
       </AppText>
       <View style={styles.actions}>
         <Button label="Riprova adesso" loading={checking} onPress={() => void recover()} />

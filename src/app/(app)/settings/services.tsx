@@ -6,12 +6,12 @@ import { EmptyState } from '@/components/feedback';
 import { PlusIcon, ScissorsIcon } from '@/components/icons';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { api } from '@convex/_generated/api';
 import { formatDuration, formatPrice } from '@shared/format';
 
 export default function ServicesScreen() {
-  const services = useStaffQuery(api.services.list, { includeInactive: true });
+  const services = useSessionQuery(api.services.list, { includeInactive: true });
 
   return (
     <Screen header={<ScreenHeader title="Servizi e prezzi" />}>

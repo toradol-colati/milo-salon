@@ -12,7 +12,7 @@ import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { SlotPicker } from '@/components/slot-picker';
 import { AppText } from '@/components/text';
 import { showAgendaDate } from '@/lib/agenda-store';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import { useNow } from '@/lib/now';
@@ -26,7 +26,7 @@ export default function MoveAppointmentScreen() {
   const appointmentId = id as Id<'appointments'>;
   const now = useNow();
   const feedback = useFeedback();
-  const appointment = useStaffQuery(api.appointments.get, { id: appointmentId });
+  const appointment = useSessionQuery(api.appointments.get, { id: appointmentId });
   const reschedule = useMutation(api.appointments.reschedule);
 
   const [chosenDate, setChosenDate] = useState<DateKey | null>(null);

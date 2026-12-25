@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { homePath } from '@/lib/role';
 import { colors, MAX_CONTENT_WIDTH, spacing } from '@/theme';
 
 import { IconButton } from './button';
@@ -17,12 +18,12 @@ import { ScreenTop } from './connection-notice';
 import { ChevronLeftIcon, XIcon } from './icons';
 import { AppText } from './text';
 
-/** Torna alla schermata precedente; se non c'è (pagina aperta da un link), va all'agenda. */
+/** Torna alla schermata precedente; se non c'è (pagina aperta da un link), va alla principale. */
 export function goBack() {
   if (router.canGoBack()) {
     router.back();
   } else {
-    router.replace('/');
+    router.replace(homePath());
   }
 }
 

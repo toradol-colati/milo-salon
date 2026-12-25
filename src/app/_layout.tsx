@@ -1,5 +1,5 @@
 import { ConvexBetterAuthProvider } from '@convex-dev/better-auth/react';
-import { useConvexAuth } from 'convex/react';
+import { useConvexAuth, useMutation } from 'convex/react';
 import { useFonts } from 'expo-font';
 import { DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -12,9 +12,12 @@ import { ErrorScreen } from '@/components/error-screen';
 import { FeedbackProvider, Loading } from '@/components/feedback';
 import { SessionRecovery, useSessionRefusal } from '@/components/session-recovery';
 import { authClient, setEndedElsewhere } from '@/lib/auth-client';
+import { readBookingDraft, readPendingProfile, savePendingProfile } from '@/lib/booking-draft';
 import { isConfigured } from '@/lib/config';
 import { convex, useMe } from '@/lib/convex';
+import { readRole, saveRole, setHome } from '@/lib/role';
 import { colors, fontAssets } from '@/theme';
+import { api } from '@convex/_generated/api';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
   // Succede se lo splash è già stato nascosto: non è un problema.
@@ -88,10 +91,12 @@ function RootNavigator({ onReconnect }: { onReconnect: () => void }) {
     if (isAuthenticated) setEndedElsewhere(false);
   }, [isAuthenticated]);
 
+  const { role, area, landing } = useArea(nextSignedIn, isLoading);
+
   // Una volta mostrata, la navigazione non si smonta più: un ricaricamento
   // della sessione non deve far perdere la schermata in cui ci si trova.
   const [ready, setReady] = useState(false);
-  if (!isLoading && !ready) {
+  if (!isLoading && role !== 'unknown' && !ready) {
     setReady(true);
   }
   useEffect(() => {
@@ -99,22 +104,112 @@ function RootNavigator({ onReconnect }: { onReconnect: () => void }) {
   }, [ready]);
 
   if (!ready) {
-    return <Loading />;
+    return (
+      <>
+        <Loading />
+        <SessionRecovery stalled={stalled} onReconnect={onReconnect} />
+      </>
+    );
   }
   return (
     <>
       <Stack
         screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
-        <Stack.Protected guard={signedIn}>
+        {/*
+          Chi è collegato vede solo le sue schermate. È una comodità, non una
+          difesa: i dati li protegge il server, che ricontrolla ogni richiesta.
+        */}
+        <Stack.Protected guard={area === 'staff'} redirectTo={landing}>
           <Stack.Screen name="(app)" />
         </Stack.Protected>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" />
+        <Stack.Protected guard={area === 'customer'} redirectTo={landing}>
+          <Stack.Screen name="customer" />
         </Stack.Protected>
+        <Stack.Protected guard={area === 'new'} redirectTo={landing}>
+          <Stack.Screen name="complete-profile" />
+        </Stack.Protected>
+        <Stack.Protected guard={area === 'guest'} redirectTo={landing}>
+          <Stack.Screen name="welcome" />
+          <Stack.Screen name="sign-in" />
+          <Stack.Screen name="sign-up" />
+          <Stack.Screen name="forgot-password" />
+        </Stack.Protected>
+        <Stack.Screen name="book" />
+        <Stack.Screen name="privacy" />
       </Stack>
       <SessionRecovery stalled={stalled} onReconnect={onReconnect} />
     </>
   );
+}
+
+type Area = 'staff' | 'customer' | 'new' | 'guest';
+
+/** La schermata da cui si parte in ogni area. */
+const START = {
+  staff: '(app)',
+  customer: 'customer',
+  new: 'complete-profile',
+  guest: 'welcome',
+} as const satisfies Record<Area, string>;
+
+interface UserArea {
+  /** Ciò che si sa adesso. */
+  role: Area | 'unknown';
+  /** Ciò che si mostra. */
+  area: Area;
+  /** Dove si arriva quando la schermata in cui ci si trova non è più permessa. */
+  landing: string;
+}
+
+/**
+ * Quali schermate spettano a chi usa l'app. Mentre si aspetta una
+ * risposta resta l'area di prima, così entrando non si vede passare una
+ * schermata vuota.
+ */
+function useArea(signedIn: boolean, isLoading: boolean): UserArea {
+  const answered = useMe()?.role;
+  const enroll = useMutation(api.customer.enroll);
+  // All'avvio vale il ricordo dell'ultima volta, finché il server non risponde.
+  const [known, setKnown] = useState<Area | 'unknown'>(() => readRole() ?? 'unknown');
+  const [area, setArea] = useState<Area>('guest');
+  const [landing, setLanding] = useState<string>(START.guest);
+  /** Vero quando si è già provato a completare il profilo con i dati della registrazione. */
+  const [enrollTried, setEnrollTried] = useState(false);
+
+  const waiting = isLoading && !signedIn;
+  const role: Area | 'unknown' = waiting
+    ? 'unknown'
+    : !signedIn
+      ? 'guest'
+      : (answered ?? (known === 'guest' ? 'unknown' : known));
+  if (!waiting && role !== known) setKnown(role);
+  if (role !== 'new' && enrollTried) setEnrollTried(false);
+  if (role !== 'unknown' && role !== area && (role !== 'new' || enrollTried)) {
+    setArea(role);
+    // Chi aveva scelto un orario prima di entrare riprende da lì.
+    setLanding(role === 'customer' && readBookingDraft()?.start ? 'book' : START[role]);
+  }
+
+  const isNew = role === 'new';
+  useEffect(() => {
+    if (!isNew) return;
+    const complete = async () => {
+      const profile = readPendingProfile();
+      // Se non riesce, la schermata «Completa il profilo» riparte da questi dati.
+      if (profile !== null) await enroll(profile).catch(() => undefined);
+      setEnrollTried(true);
+    };
+    void complete();
+  }, [isNew, enroll]);
+
+  useEffect(() => {
+    if (answered) saveRole(answered === 'new' ? null : answered);
+    if (answered === 'customer') savePendingProfile(null);
+  }, [answered]);
+  useEffect(() => {
+    setHome(area === 'staff' || area === 'customer' ? area : null);
+  }, [area]);
+  return { role, area, landing };
 }
 
 /** L'app è stata avviata senza dire dove si trova il backend: lo spiega invece di bloccarsi. */

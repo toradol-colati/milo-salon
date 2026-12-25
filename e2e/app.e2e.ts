@@ -51,6 +51,7 @@ async function snap(name: string) {
 }
 
 async function signIn() {
+  await tap('welcome-sign-in');
   await page.getByTestId('sign-in-email').fill(EMAIL);
   await page.getByTestId('sign-in-password').fill(PASSWORD);
   await tap('sign-in-submit');
@@ -100,6 +101,7 @@ async function totp(key: string): Promise<string> {
 
 test('accesso: un errore si spiega, le credenziali giuste aprono l’agenda', async () => {
   await page.goto('/');
+  await tap('welcome-sign-in');
   await expect(page.getByTestId('sign-in-email')).toBeVisible({ timeout: 20_000 });
   await snap('01-accesso');
   // Un'email che non esiste: così i tentativi sbagliati non contano per l'account di prova.
@@ -108,7 +110,9 @@ test('accesso: un errore si spiega, le credenziali giuste aprono l’agenda', as
   await tap('sign-in-submit');
   await expect(page.getByText('Email o password non corretti.')).toBeVisible();
 
-  await signIn();
+  await page.getByTestId('sign-in-email').fill(EMAIL);
+  await page.getByTestId('sign-in-password').fill(PASSWORD);
+  await tap('sign-in-submit');
   await expect(page.getByTestId('agenda-title')).toBeVisible({ timeout: 20_000 });
   await snap('02-agenda-giorno');
 });
@@ -262,6 +266,7 @@ test('due dispositivi: quello scollegato torna subito all’accesso, e sa perch�
   const context = await browser.newContext();
   const other = await context.newPage();
   await other.goto('/');
+  await other.getByTestId('welcome-sign-in').click();
   await other.getByTestId('sign-in-email').fill(EMAIL);
   await other.getByTestId('sign-in-password').fill(PASSWORD);
   await other.getByTestId('sign-in-submit').click();
@@ -280,7 +285,7 @@ test('due dispositivi: quello scollegato torna subito all’accesso, e sa perch�
   await expect(other.getByText('Questo dispositivo è stato scollegato')).toBeVisible({
     timeout: 10_000,
   });
-  await expect(other.getByTestId('sign-in-email')).toBeVisible();
+  await expect(other.getByTestId('welcome-sign-in')).toBeVisible();
   await expect(other.getByTestId('clients-search')).toBeHidden();
   await other.screenshot({ path: 'e2e/.results/schermate/16-scollegato.png' });
   await context.close();

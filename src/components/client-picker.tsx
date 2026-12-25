@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { useDebounced } from '@/lib/hooks';
 import { colors, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -29,7 +29,7 @@ const VISIBLE_RESULTS = 6;
 export function ClientPicker({ value, onChange }: Props) {
   const [text, setText] = useState('');
   const search = useDebounced(text.trim(), 200);
-  const results = useStaffQuery(api.clients.suggest, value === null ? { search } : 'skip');
+  const results = useSessionQuery(api.clients.suggest, value === null ? { search } : 'skip');
 
   if (value?.kind === 'existing') {
     return (

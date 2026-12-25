@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/feedback';
 import { HistoryIcon } from '@/components/icons';
 import { Screen, ScreenHeader } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { useStaffPaginatedQuery } from '@/lib/convex';
+import { useSessionPaginatedQuery } from '@/lib/convex';
 import { useNow } from '@/lib/now';
 import { colors, MAX_CONTENT_WIDTH, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
@@ -43,7 +43,7 @@ function withDays(entries: Entry[], today: DateKey): Row[] {
 export default function ActivityScreen() {
   const insets = useSafeAreaInsets();
   const today = dateKeyOf(useNow());
-  const { results, status, loadMore } = useStaffPaginatedQuery(api.audit.list, {}, PAGE_SIZE);
+  const { results, status, loadMore } = useSessionPaginatedQuery(api.audit.list, {}, PAGE_SIZE);
 
   const header = (
     <ScreenHeader title="Registro delle attività" subtitle="Chi ha fatto cosa, e quando" />

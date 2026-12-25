@@ -44,6 +44,9 @@ const FeedbackContext = createContext<FeedbackContextValue | null>(null);
 const TOAST_MS = 3200;
 const TOAST_WITH_ACTION_MS = 6500;
 
+/** Sopra la barra in basso e il pulsante + dell'agenda, che devono restare toccabili. */
+const TOAST_BOTTOM = 156;
+
 /**
  * Finestre di conferma e messaggi brevi. `Alert` di React Native non esiste
  * nel browser, quindi l'app usa queste su tutte le piattaforme.
@@ -113,7 +116,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     <FeedbackContext.Provider value={{ confirm, toast }}>
       {children}
       {current ? (
-        <View pointerEvents="box-none" style={[styles.toastLayer, { bottom: insets.bottom + 92 }]}>
+        <View pointerEvents="box-none" style={[styles.toastLayer, { bottom: insets.bottom + TOAST_BOTTOM }]}>
           <Animated.View
             accessibilityLiveRegion="polite"
             accessibilityRole="alert"

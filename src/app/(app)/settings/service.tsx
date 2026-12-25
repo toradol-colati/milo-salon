@@ -10,7 +10,7 @@ import { Chip, ChipGroup, FormSkeleton, SwitchRow, TextField } from '@/component
 import { MinusIcon, PlusIcon, ScissorsIcon } from '@/components/icons';
 import { goBack, Screen, ScreenHeader, Section } from '@/components/screen';
 import { AppText } from '@/components/text';
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { reportError, type Failure } from '@/lib/errors';
 import { useBusy } from '@/lib/hooks';
 import type { Service } from '@/lib/types';
@@ -24,7 +24,7 @@ const DURATIONS = [15, 20, 30, 45, 60, 90];
 
 export default function ServiceScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  const services = useStaffQuery(api.services.list, { includeInactive: true });
+  const services = useSessionQuery(api.services.list, { includeInactive: true });
 
   const title = id ? 'Modifica servizio' : 'Nuovo servizio';
   if (services === undefined) {

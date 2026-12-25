@@ -1,15 +1,7 @@
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
 
-import { Button } from '@/components/button';
 import { ErrorScreen } from '@/components/error-screen';
-import { Loading } from '@/components/feedback';
-import { UserXIcon } from '@/components/icons';
-import { AppText } from '@/components/text';
-import { signOut } from '@/lib/auth-client';
-import { useMe } from '@/lib/convex';
-import { colors, spacing } from '@/theme';
+import { colors } from '@/theme';
 
 export function ErrorBoundary(props: ErrorBoundaryProps) {
   return <ErrorScreen {...props} />;
@@ -20,23 +12,8 @@ const FORM = { presentation: 'fullScreenModal' } as const;
 /** Aprendo l'app da un link a una schermata interna, sotto c'è comunque l'agenda. */
 export const unstable_settings = { anchor: '(tabs)' };
 
+/** Le schermate di chi gestisce l'agenda. Che lo sia lo controlla src/app/_layout.tsx, e il server a ogni richiesta. */
 export default function AppLayout() {
-  const current = useMe();
-  // Si tiene l'ultima risposta: se il collegamento cade per un attimo, o la
-  // sessione cambia, le schermate restano dove sono invece di tornare al
-  // caricamento.
-  const [known, setKnown] = useState(current);
-  if (current != null && current !== known) {
-    setKnown(current);
-  }
-  const me = current ?? known;
-
-  if (me == null) {
-    return <Loading />;
-  }
-  if (!me.isStaff) {
-    return <NotEnabled email={me.email} />;
-  }
   return (
     <Stack
       screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
@@ -54,38 +31,3 @@ export default function AppLayout() {
     </Stack>
   );
 }
-
-/** L'account esiste ma non lavora in negozio: non vede nulla dell'agenda. */
-function NotEnabled({ email }: { email: string }) {
-  return (
-    <View style={styles.container}>
-      <UserXIcon color={colors.accentText} size={36} strokeWidth={1.75} />
-      <AppText accessibilityRole="header" variant="heading" style={styles.center}>
-        Account non abilitato
-      </AppText>
-      <AppText style={styles.center}>
-        {email ? `L’account ${email}` : 'Questo account'} non può usare l’agenda. Chiedi a chi
-        gestisce l’app di abilitarlo.
-      </AppText>
-      <Button
-        label="Esci"
-        variant="secondary"
-        onPress={() => void signOut()}
-        style={styles.action}
-      />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xxl,
-    gap: spacing.md,
-  },
-  center: { textAlign: 'center', maxWidth: 420 },
-  action: { marginTop: spacing.md, minWidth: 200 },
-});

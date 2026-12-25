@@ -14,6 +14,7 @@ import type { MutationCtx, QueryCtx } from './_generated/server';
 import { appError, customerMutation, customerQuery, publicQuery } from './lib/access';
 import { CUSTOMER_ACTOR, recordAudit } from './lib/audit';
 import { freeStarts } from './lib/availability';
+import { emailReady } from './lib/email';
 import { DAY_MS, hitLimit } from './lib/limits';
 import { announce } from './lib/notify';
 import { isValidInstant } from './lib/schedule';
@@ -33,6 +34,8 @@ export const shop = publicQuery({
     ]);
     return {
       open: settings.bookingEnabled === true,
+      /** Falso finché manca il servizio email: senza, i codici non partono. */
+      canEmail: emailReady(),
       shopName: settings.shopName,
       address: settings.address,
       phone: settings.phone,

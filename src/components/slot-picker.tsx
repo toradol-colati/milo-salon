@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { useStaffQuery } from '@/lib/convex';
+import { useSessionQuery } from '@/lib/convex';
 import { colors, spacing } from '@/theme';
 import { api } from '@convex/_generated/api';
 import type { Id } from '@convex/_generated/dataModel';
@@ -45,8 +45,8 @@ export function SlotPicker({
   now,
 }: Props) {
   const { start: from, end: to } = dayBounds(dateKey);
-  const agenda = useStaffQuery(api.agenda.range, { from, to });
-  const settings = useStaffQuery(api.settings.get);
+  const agenda = useSessionQuery(api.agenda.range, { from, to });
+  const settings = useSessionQuery(api.settings.get);
   const [customOpen, setCustomOpen] = useState(false);
 
   if (agenda === undefined || settings === undefined) {
