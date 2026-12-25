@@ -1,21 +1,24 @@
 # Sicurezza e privacy
 
-Cosa protegge i dati in questa versione, cosa è stato verificato, cosa manca. Vale per la v0, usata solo da Milo: aprire l'app ai clienti cambia il quadro e richiede una revisione nuova.
+Cosa protegge i dati, cosa è stato verificato, cosa manca. Vale per Milo e per i clienti che prenotano.
 
 ## Cosa c'è da proteggere
 
 - La **rubrica**: nomi, telefoni, eventuali email e note sui clienti.
 - L'**agenda**: chi viene, quando, per cosa.
 - L'**account di Milo**, che dà accesso a tutto.
+- Gli **account dei clienti**: ognuno vede solo sé stesso.
 
-Non ci sono pagamenti né dati sensibili in senso stretto. Il danno realistico è la rubrica che finisce in mani sbagliate, o l'agenda manomessa.
+Non ci sono pagamenti. Non sono previsti dati sensibili, ma le note sono testo libero: l'app avvisa Milo di non scriverci di salute. Il danno realistico è la rubrica che finisce in mani sbagliate, o l'agenda manomessa.
 
 ## Chi può fare cosa
 
-- **Ogni funzione del server controlla chi chiama.** Query e mutation sono definite con `staffQuery` e `staffMutation` (`convex/lib/access.ts`): senza una sessione valida rispondono `UNAUTHENTICATED`, con una sessione di un utente che non è nella tabella `staff` rispondono `FORBIDDEN`. L'app non decide mai da sola.
-- L'unica eccezione è `me:get`, che dice a chi è collegato il proprio nome e se è abilitato. Non rivela altro.
+- **Ogni funzione del server controlla chi chiama.** Quelle di Milo sono definite con `staffQuery` e `staffMutation` (`convex/lib/access.ts`): senza una sessione valida rispondono `UNAUTHENTICATED`, a chi non è nella tabella `staff` rispondono `FORBIDDEN`. L'app non decide mai da sola.
+- **Un cliente riceve solo la sua scheda.** `customerQuery` e `customerMutation` la cercano dalla sessione e la danno già pronta alla funzione: l'app non manda mai un identificativo di cliente, quindi non può mandarne uno altrui. L'appuntamento di un altro risulta inesistente. Note, assenze e motivi delle chiusure non gli arrivano, salvo nella copia dei suoi dati che chiede lui.
+- **Chiunque può leggere due cose**: i dati del negozio e gli orari liberi (`booking:shop`, `booking:slots`). Dagli orari liberi si capisce quando Milo è occupato, non con chi.
+- `me:get` dice a chi è collegato nome, email e ruolo suoi. Non rivela altro.
 - Le funzioni di servizio (`convex/setup.ts`: creare un account, cambiare una password, spegnere la verifica in due passaggi, dati di esempio) sono `internal`: non si possono chiamare dall'app né da internet, solo da terminale con le credenziali del progetto Convex.
-- **Dall'app non ci si registra.** La creazione di account è spenta in Better Auth; l'unico modo è `setup:createAdmin`.
+- **Dall'app si registrano solo i clienti**, e solo a prenotazioni aperte. Nessuna registrazione porta nella tabella `staff`: quella si scrive solo con `setup:createAdmin`.
 
 Un test (`convex/access.test.ts`) prova ogni funzione pubblica da non collegato e da utente non abilitato, e fallisce se si aggiunge una funzione senza metterla nell'elenco.
 
@@ -31,7 +34,9 @@ Un test (`convex/access.test.ts`) prova ogni funzione pubblica da non collegato 
 | Dove sta la sessione | iPhone e Android: portachiavi del sistema. Browser: `localStorage` |
 | Uscita | Cancella la sessione dal dispositivo **e** dal server. Dalle Impostazioni si scollegano anche tutti gli altri dispositivi. In entrambi i casi l'accesso finisce subito |
 | Cambio password | Dall'app, scrivendo quella di adesso. Di norma scollega gli altri dispositivi |
-| Password dimenticata | `npx convex run setup:setPassword …`: cambia la password, chiude tutte le sessioni, toglie la sospensione |
+| Password dimenticata | Codice di 6 cifre per email, valido 10 minuti; la password nuova chiude tutte le sessioni e un'email lo dice. La risposta è la stessa se l'indirizzo non esiste. Da terminale resta `npx convex run setup:setPassword …` |
+| Registrazione | L'email va confermata con un codice, altrimenti non si entra |
+| Cambio email | Password di adesso più un codice sull'indirizzo nuovo; il vecchio viene avvisato |
 | Telefono con i codici perso | Un codice di riserva. Se mancano anche quelli, `npx convex run setup:resetTwoFactor …` |
 
 Il server accetta richieste di accesso solo da origini note: l'app installata (`milosalon://`) e l'indirizzo della versione web scritto in `SITE_URL`, senza caratteri jolly. Gli indirizzi di Expo Go (`exp://…`) sono accettati solo se sul server è impostata `ALLOW_EXPO_GO=true`: **va fatto solo in sviluppo, mai in produzione**.
@@ -41,6 +46,10 @@ Il server accetta richieste di accesso solo da origini note: l'app installata (`
 Il rovescio: chi conosce l'email di Milo può tenergli sospeso l'accesso sbagliando apposta. Non entra, ma gli impedisce di rientrare da un dispositivo nuovo finché insiste. Il telefono già collegato continua a funzionare, e `setup:setPassword` toglie la sospensione.
 
 **Sessione controllata a ogni richiesta** (`convex/lib/access.ts`). Convex riconosce chi chiama da un gettone che vale un quarto d'ora, e che resterebbe buono anche dopo la chiusura della sessione. Per questo ogni funzione controlla che la sessione scritta nel gettone esista ancora: uscire, scollegare gli altri dispositivi o reimpostare la password toglie l'accesso in quel momento, non un quarto d'ora dopo. Il dispositivo scollegato se ne accorge da solo, torna alla schermata di accesso e dice perché.
+
+**Codici per email.** Al massimo 5 all'ora per indirizzo e 60 in tutto, e 40 registrazioni all'ora: oltre, qualcuno starebbe usando l'app per riempire caselle altrui o per consumare le email del mese. Un cliente può fare 10 prenotazioni e 20 modifiche al profilo al giorno.
+
+**Il numero di telefono non è verificato.** Per questo chi si registra non eredita la scheda che ha già quel numero: la unisce Milo, quando è sicuro. Unire per sbaglio mostrerebbe a qualcuno lo storico di un altro.
 
 **Password rubate** (`convex/lib/passwords.ts`). A ogni password nuova il server chiede a Have I Been Pwned se compare in un elenco di password trafugate. Partono solo i primi 5 caratteri della sua impronta, mai la password. Se il servizio non risponde entro 4 secondi la password passa: un guasto altrui non deve bloccare Milo.
 
@@ -67,30 +76,32 @@ L'app non costruisce HTML a mano e non esegue testo come codice: nomi e note scr
 
 ## Privacy (GDPR)
 
-Fatto:
+Il codice dà gli strumenti; se l'uso rispetta la legge dipende anche da scelte e documenti che spettano a chi risponde dei dati (il titolare, Milo). **Questa pagina non certifica nulla.**
 
-- **Dati minimi**: di un cliente servono solo il nome; telefono, email e note sono facoltativi.
-- **Cancellazione**: una scheda eliminata passa nel cestino con i suoi appuntamenti e dopo 30 giorni sparisce per sempre, da sola. «Cancella per sempre» nel cestino lo fa subito. Nel registro non resta il nome.
-- **Accesso e portabilità**: dalla scheda, «Esporta i dati» produce un file con tutto ciò che l'app conserva su quel cliente.
-- Nessuno strumento di tracciamento o statistica di terze parti nell'app.
+| Tema | Cosa fa l'app | Cosa resta al titolare |
+| --- | --- | --- |
+| Informativa | La compone dai dati nelle Impostazioni (`shared/privacy.ts`), la mostra prima della registrazione, salva quando e quale versione è stata letta | Farla controllare e approvarla: basi giuridiche, fornitori, tempi |
+| Dati minimi | Nome, telefono, email. Niente statistiche né tracciamento di terzi | Usare le note solo per ciò che serve al taglio |
+| Conservazione | Passato il tempo scelto senza appuntamenti, la scheda va nel cestino e dopo 30 giorni sparisce, account compreso | **Scegliere quanto**: nessun valore è già impostato, e senza non si apre ai clienti |
+| Accesso e copia | «Scarica i tuoi dati» dal profilo; «Esporta i dati» dalla scheda, per chi lo chiede a voce | Rispondere entro un mese a chi scrive |
+| Correzione | Il cliente cambia da solo nome, telefono, email, password | |
+| Cancellazione | «Cancella il mio account» toglie subito scheda, appuntamenti e accesso. Nel registro non resta il nome | Verificare se obblighi fiscali chiedono di tenere altro, fuori dall'app |
+| Promemoria | Si spengono dal profilo. Nessuna email pubblicitaria | Non usare gli indirizzi per promozioni senza un consenso a parte |
+| Minori | Chi si registra dichiara di avere almeno 14 anni | |
+| Fornitori | Convex (dati) e Resend (email), società statunitensi | Accettare i loro accordi sul trattamento (DPA), tenere un registro dei trattamenti |
+| Violazioni | Registro delle attività, sospensione degli accessi, scollegamento immediato | Sapere chi avvisare: il Garante entro 72 ore, quando serve |
 
-Da fare prima di metterci i dati veri dei clienti:
-
-- **Regione europea.** Convex può ospitare i dati in Irlanda (`aws-eu-west-1`). La regione si sceglie alla creazione e **non si può cambiare dopo**: conviene impostarla come predefinita nelle impostazioni del team Convex prima di creare il progetto di produzione.
-- Accordo sul trattamento dei dati (DPA) con Convex.
-- Informativa privacy per i clienti e decisione su quanto conservare lo storico.
+**Regione europea.** Convex può ospitare i dati in Irlanda (`aws-eu-west-1`). La regione si sceglie alla creazione e **non si può cambiare dopo**: conviene impostarla come predefinita nelle impostazioni del team Convex prima di creare il progetto di produzione.
 
 ## Limiti noti
 
-**Sul web la sessione sta in `localStorage`.** Il PRD chiedeva un cookie `httpOnly`. App web e Convex stanno su domini diversi e i browser bloccano i cookie tra domini; il metodo previsto da Convex + Better Auth salva la sessione nel browser. Il rischio è che uno script estraneo eseguito nella pagina possa leggerla. Oggi l'app non carica script di terze parti e non inserisce mai testo come HTML, quindi il rischio è basso; va però rivisto prima di aprire la versione web ai clienti (per esempio servendo app e accesso dallo stesso dominio). Su iPhone e Android il problema non esiste.
+**Sul web la sessione sta in `localStorage`.** Il PRD chiedeva un cookie `httpOnly`. App web e Convex stanno su domini diversi e i browser bloccano i cookie tra domini; il metodo previsto da Convex + Better Auth salva la sessione nel browser. Il rischio è che uno script estraneo eseguito nella pagina possa leggerla. Oggi l'app non carica script di terze parti e non inserisce mai testo come HTML, quindi il rischio è basso. Vale anche per i clienti che usano il browser; per toglierlo servono app e accesso sullo stesso dominio. Su iPhone e Android il problema non esiste.
 
-**Il freno per indirizzo IP va verificato in produzione.** Contro chi prova le password c'è la sospensione per account, che non dipende dall'indirizzo. Resta da capire se sul server vero Convex passa `x-forwarded-for` e se ci si può fidare: dopo un accesso dall'app vera si guardano le chiavi della tabella `rateLimit` nella dashboard di Convex. Se cominciano con un indirizzo IP il freno vale per visitatore; se cominciano con `no-trusted-ip` vale in totale, e qualcuno che bombardasse la pagina di accesso potrebbe rallentare anche Milo.
-
-**Nessun recupero della password via email.** L'app non manda email. Chi dimentica la password passa da chi gestisce l'app (`setup:setPassword`). Da aggiungere con la v1.
+**Il freno per indirizzo IP va verificato in produzione.** Contro chi prova le password c'è la sospensione per account, che non dipende dall'indirizzo. Resta da capire se sul server vero Convex passa `x-forwarded-for` e se ci si può fidare: dopo un accesso dall'app vera si guardano le chiavi della tabella `rateLimit` nella dashboard di Convex. Se cominciano con un indirizzo IP il freno vale per visitatore; se cominciano con `no-trusted-ip` vale in totale, e qualcuno che bombardasse la pagina di accesso potrebbe rallentare anche Milo e i clienti. Per lo stesso motivo le letture della sessione sono escluse dal conteggio: con i valori di serie, cento aperture dell'app in dieci secondi avrebbero lasciato fuori tutti (visto sul server di prova il 25 dicembre 2026, e corretto).
 
 **La verifica in due passaggi non è obbligatoria.** Va attivata sull'account di Milo prima di metterci i dati veri.
 
-**Segnalazioni di `npm audit`.** Al momento ne riporta alcune su `plist`, `minimatch` e `css-what`, nessuna critica. Sono strumenti che Expo usa per compilare, o parti di librerie che l'app non include: nessuna gira dentro l'app (verificato sui pacchetti compilati). Si chiudono aggiornando l'SDK di Expo; le correzioni proposte da `npm audit fix` vanno ignorate, perché riporterebbero Expo a una versione vecchia. I controlli automatici su GitHub si fermano solo per le falle critiche e stampano il resto.
+**Segnalazioni di `npm audit`.** Al momento ne riporta alcune su `plist`, `minimatch`, `css-what` e `domutils`, nessuna critica. Sono strumenti che Expo usa per compilare, o parti di librerie che l'app non include: nessuna gira dentro l'app (verificato sui pacchetti compilati). Si chiudono aggiornando l'SDK di Expo; le correzioni proposte da `npm audit fix` vanno ignorate, perché riporterebbero Expo a una versione vecchia. I controlli automatici su GitHub si fermano solo per le falle critiche e stampano il resto.
 
 ## Verifiche fatte
 
@@ -102,6 +113,8 @@ Da fare prima di metterci i dati veri dei clienti:
 - Verifica in due passaggi, sul server di prova: attivazione, accesso con codice e con codice di riserva, codice di riserva non riusabile, disattivazione; 5 codici sbagliati sospendono anche il codice giusto.
 - Password nuova troppo corta, uguale all'esempio del README o con quella di adesso sbagliata: rifiutata con un messaggio chiaro.
 - Dispositivo scollegato, sul server di prova: con il gettone che aveva già in mano non legge più nulla, e lo stesso vale dopo l'uscita. Prima di questo controllo continuava a leggere. Nel browser, sempre sul server di prova, torna alla schermata di accesso in circa un secondo senza che nessuno lo tocchi.
+- Cliente, sul server di prova: registrazione rifiutata a prenotazioni chiuse; accesso rifiutato senza email confermata; codice sbagliato rifiutato; indirizzi delle schermate di Milo aperti a mano, che riportano ai propri appuntamenti; account cancellato, che non entra più.
+- 150 letture della chiave pubblica in pochi istanti: tutte accettate.
 - Gli stessi percorsi dall'app, nel browser: `npm run e2e`.
 
 ## Prima del lancio
@@ -113,5 +126,6 @@ Da fare prima di metterci i dati veri dei clienti:
 5. Password di Milo lunga e non usata altrove, e verifica in due passaggi attiva sul suo account.
 6. Controllo del freno per indirizzo IP sul server vero (vedi «Limiti noti»).
 7. Backup deciso e provato ([DATABASE.md](DATABASE.md#backup)).
-8. Informativa privacy e accordo con Convex.
-9. Prova su un telefono vero delle voci in [DECISIONI.md](DECISIONI.md#da-verificare-sul-telefono).
+8. Le voci della colonna «Cosa resta al titolare» in «Privacy», accordi con Convex e Resend compresi.
+9. Dominio delle email verificato su Resend, e una prova vera: registrazione, codice, conferma, promemoria. **Senza** `EMAIL_API_URL` in produzione.
+10. Prova su un telefono vero delle voci in [DECISIONI.md](DECISIONI.md#da-verificare-sul-telefono).

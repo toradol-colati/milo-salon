@@ -2,15 +2,9 @@
 
 Prima di scrivere codice il piano (PRD v0.2) è stato riletto con due domande: da dove conviene partire, e cosa può andare storto. Qui c'è il risultato: cosa è stato costruito, dove ci si è scostati dal PRD e perché, e cosa resta da verificare.
 
-## Da dove si parte
+## Le due fasi
 
-Si parte dalla fase «v0 – prova» del PRD: l'app che usa **solo Milo**, al posto dell'agenda del telefono. Agenda, inserimento a mano, chiusure, rubrica, impostazioni.
-
-La prenotazione da parte dei clienti (v1) è la parte più delicata: accesso senza password, pagina pubblica, promemoria, regole contro gli abusi. Ha senso costruirla quando Milo ha confermato che l'agenda gli piace e ha risposto alle domande aperte. La base è già pronta ad accoglierla:
-
-- ogni appuntamento ha un'**origine** (`staff` oggi, `app` domani) e lo stato `cancelled_by_client` esiste già;
-- le **regole per i clienti** (anticipo minimo, preavviso di disdetta, orizzonte, limite di prenotazioni) si impostano già dalle Impostazioni, anche se per ora non hanno effetto;
-- il calcolo degli **orari liberi** e il controllo delle sovrapposizioni stanno in `shared/` e nel server, non nelle schermate: la pagina di prenotazione userà le stesse funzioni.
+Prima l'app che usa **solo Milo**, al posto dell'agenda del telefono (v0). Poi, sulla stessa base, la **prenotazione da parte dei clienti** (v1, dicembre 2026).
 
 ## Requisiti del PRD coperti
 
@@ -20,15 +14,17 @@ La prenotazione da parte dei clienti (v1) è la parte più delicata: accesso sen
 | A2 Vista settimana | Fatto |
 | A3 Aggiornamento in tempo reale | Fatto |
 | A4 Inserimento rapido | Fatto |
-| A5 Spostare e disdire | Fatto, **senza** avviso automatico al cliente (vedi sotto) |
+| A5 Spostare e disdire | Fatto, con email a chi ha un account |
 | A6 Non presentato, con contatore | Fatto |
 | A7 Scheda cliente con storico e note | Fatto |
 | B1 Blocco con tocco lungo | Fatto |
 | B2 Ferie da data a data, con motivo | Fatto |
-| B3 Elenco degli appuntamenti coinvolti | Fatto: chiede se disdirli. Avvisare i clienti resta a Milo (un tocco sul nome per chiamare) |
+| B3 Elenco degli appuntamenti coinvolti | Fatto: chiede se disdirli. Chi ha un account riceve un'email, gli altri li chiama Milo |
 | S1–S4 Impostazioni | Fatto |
+| P1–P8 Prenotazione, D1–D5 disdetta e spostamento | Fatto, con email e password invece dell'accesso senza password (vedi sotto) |
+| R1, R4–R6 Promemoria | Fatto, per email |
 
-Rimandati alla v1 perché senza clienti nell'app non hanno ancora senso: notifiche a Milo (A8), promemoria (R1–R6), tutta la prenotazione (P1–P9) e la disdetta da parte del cliente (D1–D5). Rimandati per tenere piccola la prima versione: blocchi ricorrenti (B4), riepilogo del mattino (A9), Google Calendar (A10). Il giorno di chiusura settimanale si imposta già dagli orari di apertura.
+Non ancora fatti: lista d'attesa (P9), secondo promemoria (R2), WhatsApp e SMS, che si pagano (R3); notifiche push ai clienti (R3) e a Milo (A8), che chiedono gli account Apple e Google e un'app installata; blocchi ricorrenti (B4), riepilogo del mattino (A9), Google Calendar (A10). Il giorno di chiusura settimanale si imposta già dagli orari di apertura.
 
 Aggiunti dopo la prima versione, fuori dal PRD, perché un'agenda con i dati dei clienti ne ha bisogno prima di essere usata davvero: verifica in due passaggi, accesso sospeso dopo troppi errori, cambio password dall'app, registro delle attività, cestino, esportazione dei dati di un cliente.
 
@@ -36,11 +32,11 @@ Aggiunti dopo la prima versione, fuori dal PRD, perché un'agenda con i dati dei
 
 **Il telefono del cliente è facoltativo quando inserisce Milo.** Il PRD lo vuole obbligatorio. Al telefono o in negozio Milo spesso ha solo un nome, e obbligarlo a chiedere il numero rallenterebbe proprio l'inserimento rapido. Resterà obbligatorio per chi prenota da solo.
 
-**Nessun avviso automatico al cliente.** In v0 non esiste ancora un canale per i messaggi (email, push, WhatsApp). Spostare o disdire cambia l'agenda e basta.
+**Gli avvisi arrivano solo a chi ha un account.** Un cliente scritto a mano da Milo va avvisato da lui: l'app glielo ricorda quando disdice.
 
-**Sul web la sessione sta in `localStorage`, non in un cookie `httpOnly`.** Il PRD chiede il cookie. L'app web e Convex stanno su due domini diversi, e i browser bloccano i cookie di terze parti: il metodo previsto da Convex + Better Auth per questo caso salva la sessione nel browser. Su iPhone e Android invece sta nel portachiavi del telefono. Il rischio e come ridurlo sono in [SECURITY.md](SECURITY.md); va rivisto prima di aprire la versione web ai clienti.
+**Email e password, non accesso senza password.** Bubi ha chiesto gestione e recupero della password (25 dicembre 2026). I codici per email servono comunque, per confermare l'indirizzo e per il recupero.
 
-**Niente registrazione dall'app.** Il PRD non lo dice, ma in v0 l'unico utente è Milo: una schermata «crea account» sarebbe solo una porta in più. Gli account si creano da terminale.
+**Sul web la sessione sta in `localStorage`, non in un cookie `httpOnly`.** Il PRD chiede il cookie. L'app web e Convex stanno su due domini diversi, e i browser bloccano i cookie di terze parti: il metodo previsto da Convex + Better Auth per questo caso salva la sessione nel browser. Su iPhone e Android invece sta nel portachiavi del telefono. Il rischio e come ridurlo sono in [SECURITY.md](SECURITY.md).
 
 **Niente aggiornamento ottimistico.** Il PRD lo chiede per la velocità. Ogni salvataggio aspetta la risposta del server, che di norma arriva in una frazione di secondo: così un orario rifiutato (già occupato, fuori orario) non compare per un attimo in agenda per poi sparire. Si può aggiungere dove servisse.
 
@@ -48,12 +44,17 @@ Aggiunti dopo la prima versione, fuori dal PRD, perché un'agenda con i dati dei
 
 - **Chi può fare cosa lo decide il server.** Ogni funzione controlla a ogni chiamata che chi chiama sia nella tabella `staff`. L'app non decide mai da sola.
 - **Due appuntamenti non si sovrappongono mai**, nemmeno se Milo insiste. Orari di chiusura e blocchi invece si possono superare, dopo una conferma: è lui a decidere se prendere qualcuno alle otto di sera.
+- **Una sola app per tutti.** Milo e i clienti scaricano la stessa: le schermate le decide il ruolo, i dati il server.
+- **Prima l'orario, poi l'account.** Si vedono gli orari liberi senza registrarsi: chiedere i dati prima di mostrare qualcosa fa scappare le persone.
+- **Chi si registra non si aggancia da solo a una scheda con lo stesso numero.** Il numero non è verificato (gli SMS costano): decide Milo.
+- **Le prenotazioni nascono chiuse** e non si aprono finché mancano titolare, contatto e tempo di conservazione, o finché le email non partono.
+- **Il cliente non sa perché il negozio è chiuso**: vede solo che non ci sono orari.
 - **Un solo operatore.** Niente poltrone o collaboratori (domanda aperta n. 4 del PRD). Aggiungerli significa una colonna in più nelle tabelle e nell'agenda.
 - **Fuso orario calcolato in casa.** Gli orari si salvano in UTC e si convertono con un modulo proprio che conosce la regola europea dell'ora legale, invece di affidarsi al telefono: il risultato è identico su server, browser, iPhone e Android. I test lo confrontano con il database dei fusi di Node.
 - **Eliminare un cliente lo mette nel cestino** con tutto il suo storico, per 30 giorni; poi sparisce da solo. Il diritto alla cancellazione del GDPR resta intero: «Cancella per sempre» lo fa subito, e nel registro non rimane il nome.
 - **Le azioni pesanti si confermano tenendo premuto**, non con una finestra «Sei sicuro?» che si chiude senza leggerla: disdire, eliminare una scheda, cancellare per sempre, scollegare i dispositivi, spegnere la verifica in due passaggi. Chi non può tenere premuto tocca due volte. **Dove si può tornare indietro, subito dopo c'è «Annulla»** nell'avviso in basso: un appuntamento disdetto o segnato per sbaglio, una scheda eliminata, una chiusura tolta. L'unica finestra di conferma rimasta è quella per uscire dall'account.
 - **Nessun doppione da doppio tocco.** Convex applica ogni salvataggio una volta sola anche se la rete lo rimanda. Contro il dito che tocca due volte, i pulsanti si spengono mentre salvano e il server rifiuta una chiusura identica a una che c'è già. Una tabella di chiavi per riconoscere le richieste ripetute sarebbe stata un doppione di ciò che Convex fa già.
-- **Secondo passaggio con un'app di autenticazione**, non via SMS o email: l'app non manda messaggi e non ha costi. La chiave si copia o si apre con un tocco; niente codice QR, che servirebbe solo a chi configura da un secondo schermo.
+- **Secondo passaggio con un'app di autenticazione**, non via SMS o email: non dipende da nessun servizio esterno. La chiave si copia o si apre con un tocco; niente codice QR, che servirebbe solo a chi configura da un secondo schermo.
 - **Il registro non contiene dati personali.** Indica il cliente con il suo identificativo e legge il nome al momento di mostrarlo: così cancellare una scheda non lascia tracce da ripulire.
 - **Nessun backup automatico su GitHub.** Finché il repository è pubblico, un'esportazione caricata lì metterebbe in piazza i dati dei clienti.
 - **I moduli si aprono a tutto schermo**, non come foglio parziale: su iPhone il foglio ha margini e calcoli per la tastiera diversi dal resto dell'app, che da qui non si potevano provare.
@@ -77,7 +78,7 @@ I valori stanno tutti in `src/theme/index.ts`; qui c'è il perché. La regola è
 | --- | --- |
 | Due appuntamenti sullo stesso orario | Il controllo avviene nella stessa transazione che salva; test dedicati |
 | Orari sbagliati al cambio dell'ora | Modulo proprio per il fuso, provato sui giorni di cambio e su anni diversi |
-| Milo dimentica la password | `setup:setPassword` da terminale. Il recupero via email arriva con la v1 |
+| Milo dimentica la password | «Password dimenticata», con un codice per email; senza email, `setup:setPassword` da terminale |
 | Telefono perso o rubato | Da un altro dispositivo, «Scollega gli altri dispositivi» nelle Impostazioni; oppure lo stesso comando, che chiude tutte le sessioni. L'effetto è immediato: il telefono perso torna alla schermata di accesso. Se lì c'era anche l'app dei codici: un codice di riserva, o `setup:resetTwoFactor` |
 | Qualcuno prova a indovinare la password | Accesso sospeso dopo 5 errori, password rubate rifiutate, verifica in due passaggi. Accessi riusciti e sospensioni finiscono nel registro |
 | La rete cade in negozio | L'agenda resta a schermo, compare un avviso, i salvataggi partono da soli quando torna. La sessione non si perde |
@@ -85,7 +86,7 @@ I valori stanno tutti in `src/theme/index.ts`; qui c'è il perché. La regola è
 | Una modifica rompe ciò che funzionava | Controlli automatici su GitHub a ogni modifica caricata; prove nel browser sui percorsi principali (`npm run e2e`) |
 | Le librerie cambiano in fretta | Versioni fissate; `AGENTS.md` obbliga a leggere la documentazione della versione installata prima di toccare Expo o Convex |
 | L'app non si compila per i telefoni | È successo: una libreria per l'accesso portava codice che il motore di React Native rifiuta. Corretto in `metro.config.js`; il comando di verifica è nel README |
-| Costi | Tutto sul piano gratuito di Convex; nessun servizio a pagamento in v0 |
+| Costi | Tutto sul piano gratuito di Convex; email sul piano gratuito di Resend, 100 al giorno. Il dominio si paga (una decina di euro l'anno) |
 
 ## Da verificare sul telefono
 
@@ -104,6 +105,7 @@ Il pacchetto per iPhone e Android si compila, ma da dove è stata scritta l'app 
 11. **Condivisione**: «Esporta i dati» nella scheda di un cliente e «Salva o condividi i codici» dopo aver attivato la verifica in due passaggi aprono il foglio di condivisione del telefono.
 12. **Verifica in due passaggi**: «Apri l'app di autenticazione» deve aprire l'app dei codici, se ce n'è una installata.
 13. **Riduci movimento** attivo nelle impostazioni del telefono: l'app funziona uguale, senza animazioni.
+14. **Prenotare da cliente**: registrarsi, incollare il codice dalla posta (l'iPhone può proporlo da solo), prenotare, chiudere e riaprire l'app: deve aprirsi sui propri appuntamenti.
 
 ## Domande ancora aperte
 

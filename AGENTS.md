@@ -42,10 +42,10 @@ Docs: https://docs.expo.dev/eas/index.md
 
 ## Questo progetto: Milo Salon
 
-L'agenda di un barbiere. Leggi `README.md` e `docs/` prima di cambiare qualcosa: `ARCHITECTURE.md` (com'è fatta), `DATABASE.md` (dati), `SECURITY.md` (permessi e limiti), `DECISIONI.md` (perché certe scelte).
+L'agenda di un barbiere, con la prenotazione da parte dei clienti. Leggi `README.md` e `docs/` prima di cambiare qualcosa: `ARCHITECTURE.md` (com'è fatta), `DATABASE.md` (dati), `SECURITY.md` (permessi e limiti), `DECISIONI.md` (perché certe scelte).
 
 - **Lingua**: nomi nel codice in inglese; testi dell'interfaccia, commenti, documentazione e messaggi di commit in italiano. Niente emoji nell'interfaccia.
-- **Permessi**: ogni funzione pubblica in `convex/` si definisce con `staffQuery` o `staffMutation` (`convex/lib/access.ts`) e va aggiunta all'elenco di `convex/access.test.ts`, altrimenti quel test fallisce. Le funzioni di servizio stanno in `convex/setup.ts` e sono `internal`.
+- **Permessi**: ogni funzione pubblica in `convex/` si definisce con uno degli aiuti di `convex/lib/access.ts`: `staffQuery`/`staffMutation` per Milo, `customerQuery`/`customerMutation` per il cliente (che riceve solo la sua scheda, `ctx.client`), `accountMutation` per chi è collegato ma non ha ancora un profilo, `publicQuery` per chiunque: lì mai dati di persone. Va aggiunta all'elenco di `convex/access.test.ts`, altrimenti quel test fallisce. Le funzioni di servizio stanno in `convex/setup.ts` e sono `internal`.
 - **Tempo**: istanti in millisecondi UTC; conversioni solo con `shared/time.ts`. Non usare `Intl` né `Date` in ora locale per orari e date del negozio.
 - **Regole comuni**: ciò che serve sia all'app sia al server va in `shared/`, senza dipendenze da React Native o da Convex, con i suoi test.
 - **Errori previsti**: il server li lancia con `appError(codice, messaggio in italiano)`; l'app li mostra con `describeError`.
@@ -53,7 +53,8 @@ L'agenda di un barbiere. Leggi `README.md` e `docs/` prima di cambiare qualcosa:
 - **Azioni che pesano**: ciò che non si disfa con un tocco si conferma con `HoldButton`; dove si può tornare indietro, l'avviso porta «Annulla» (`feedback.toast` con `action`). Un salvataggio passa da `useBusy` e gli errori da `reportError`.
 - **Movimento**: animazioni solo con i pezzi di `src/components/motion.tsx` e i tempi di `src/theme`, vibrazioni solo con `src/lib/haptics.ts`. Mentre i dati arrivano si mostra una sagoma (`Skeleton`, `CardListSkeleton`, `FormSkeleton`), non `Loading`.
 - **Registro**: ogni mutation che cambia dati chiama `recordAudit` (`convex/lib/audit.ts`). In `details` mai nomi, telefoni o testi scritti a mano: il cliente si indica con `clientId`.
-- **Sessione**: nell'app le letture passano da `useStaffQuery` o `useStaffPaginatedQuery`, mai da `useQuery`. Ogni chiamata che chiude o cambia la sessione di questo dispositivo (uscita, password, verifica in due passaggi) passa da `signOut` o `changingSession` di `src/lib/auth-client.ts`.
+- **Sessione**: nell'app le letture passano da `useSessionQuery` o `useSessionPaginatedQuery`, mai da `useQuery`; quelle senza accesso da `usePublicQuery`. Restano in caldo cinque minuti (`src/lib/query-cache.ts`) e si buttano all'uscita. Ogni chiamata che chiude o cambia la sessione di questo dispositivo (uscita, password, verifica in due passaggi) passa da `signOut` o `changingSession` di `src/lib/auth-client.ts`.
+- **Email**: si mandano solo da `convex/emails.ts`, dopo la transazione, e mai se il cliente sa già le stesse cose (`told`). Ciò che l'app raccoglie, manda o conserva è descritto in `shared/privacy.ts`: se cambia, cambiano quel testo e `PRIVACY_VERSION`.
 - **Dati segnaposto**: servizi, prezzi e orari di partenza in `shared/defaults.ts` non sono quelli veri di Milo. Devono restare modificabili dalle Impostazioni.
 - **Prima di dire finito**: `npm test`, `npm run typecheck`, `npm run lint`. Se hai toccato dipendenze o `metro.config.js`, anche `npx expo export --platform ios --platform android`: verifica che Hermes compili il pacchetto. Se hai cambiato una schermata e c'è un server Convex acceso, anche `npm run e2e` (README, «Prove nel browser»).
 - **`metro.config.js`** esclude dai telefoni un modulo di `@convex-dev/better-auth` che serve solo al browser. Non toglierlo senza rifare la verifica qui sopra.

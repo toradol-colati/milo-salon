@@ -57,7 +57,7 @@ export function privacyNotice(input: PrivacyInput): PrivacySection[] {
       title: 'Perché',
       paragraphs: [
         'Per gestire l’account e gli appuntamenti che prendi, compresi conferme, avvisi e promemoria: è il servizio che chiedi (articolo 6, paragrafo 1, lettera b del GDPR). Senza nome, telefono ed email non si può prenotare dall’app, ma puoi sempre chiamare il negozio.',
-        'Per proteggere l’app dagli accessi abusivi e per organizzare il lavoro, per esempio contando le assenze: è un interesse legittimo del negozio (lettera f). Dopo un certo numero di assenze l’app può chiederti di prenotare al telefono: decide sempre una persona, e puoi chiamare per parlarne.',
+        'Per proteggere l’app dagli accessi abusivi e per organizzare il lavoro, per esempio contando le assenze: è un interesse legittimo del negozio (lettera f). Dopo un certo numero di assenze l’app può smettere di accettare le tue prenotazioni e chiederti di telefonare: da lì decide una persona.',
         'Niente pubblicità, niente profilazione, nessun dato venduto o ceduto.',
       ],
     },

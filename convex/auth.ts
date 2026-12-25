@@ -148,6 +148,11 @@ export const createAuthOptions = (
         '/sign-in/email': { window: 10, max: 10 },
         '/sign-up/email': { window: 60, max: 10 },
         '/email-otp/*': { window: 60, max: 20 },
+        // Letture che ogni telefono fa aprendo l'app, e che il server stesso fa
+        // per controllare una sessione. Non c'è nulla da indovinare: contarle
+        // tutte insieme lascerebbe fuori i clienti nei momenti di punta.
+        '/get-session': false,
+        '/convex/*': false,
       },
     },
     hooks: {
