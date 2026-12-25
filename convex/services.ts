@@ -4,7 +4,7 @@ import { MAX_APPOINTMENT_MINUTES } from '../shared/defaults';
 import { appError, staffMutation, staffQuery } from './lib/access';
 import { recordAudit } from './lib/audit';
 
-const MAX_SERVICES = 50;
+export const MAX_SERVICES = 50;
 
 function cleanName(input: string): string {
   const name = input.trim().replace(/\s+/g, ' ');

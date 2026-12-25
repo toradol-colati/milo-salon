@@ -1,6 +1,7 @@
 import { getFunctionName, type FunctionReference } from 'convex/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PRIVACY_VERSION } from '../shared/privacy';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import {
@@ -10,7 +11,9 @@ import {
   FIRST_PAGE,
   modules,
   MONDAY,
+  openCustomer,
   openSession,
+  setupOpenShop,
   setupShop,
 } from './test.setup';
 
@@ -19,9 +22,13 @@ type AnyQuery = FunctionReference<'query', 'public', any, any>;
 type AnyMutation = FunctionReference<'mutation', 'public', any, any>;
 
 /**
- * Ogni funzione che l'app può chiamare, con argomenti validi. `me:get` è
- * l'unica aperta a tutti (risponde `null` a chi non è collegato).
+ * Le funzioni aperte a tutti, anche a chi non ha un account. Aggiungerne una è
+ * una scelta: può dire solo ciò che il negozio mostrerebbe in vetrina.
+ * `me:get` risponde `null` a chi non è collegato.
  */
+const PUBLIC_FUNCTIONS = ['me:get', 'booking:shop', 'booking:slots'];
+
+/** Ogni funzione di chi lavora in negozio, con argomenti validi. */
 async function protectedCalls(shop: Shop) {
   const appointment = await shop.milo.mutation(api.appointments.create, {
     clientId: shop.clients.luca,
@@ -71,6 +78,8 @@ async function protectedCalls(shop: Shop) {
     [api.clients.create, { name: 'Intruso' }],
     [api.clients.update, { id: shop.clients.luca, name: 'Cambiato' }],
     [api.clients.exportData, { id: shop.clients.luca }],
+    [api.clients.setBookingBlocked, { id: shop.clients.luca, blocked: true }],
+    [api.clients.merge, { from: shop.clients.nicolo, into: shop.clients.luca }],
     [api.clients.remove, { id: shop.clients.luca }],
     [api.trash.restore, { id: trashed[0] }],
     [api.trash.erase, { id: trashed[1] }],
@@ -78,8 +87,32 @@ async function protectedCalls(shop: Shop) {
     [api.services.update, { id: shop.services.cut, active: false }],
     [api.settings.update, { shopName: 'Hackerato' }],
   ];
+  return { appointment, queries, mutations };
+}
+
+/** Ogni funzione dei clienti, su un appuntamento di `owner`. */
+function customerCalls(shop: Shop, appointment: Id<'appointments'>) {
+  const queries: [AnyQuery, Record<string, unknown>][] = [
+    [api.customer.profile, {}],
+    [api.customer.appointments, { now: at(MONDAY, 0) }],
+    [api.booking.get, { id: appointment }],
+    [api.booking.slotsForMove, { id: appointment, from: MONDAY, days: 7 }],
+  ];
+  const mutations: [AnyMutation, Record<string, unknown>][] = [
+    [api.booking.create, { serviceId: shop.services.cut, start: at(MONDAY, 10) }],
+    [api.booking.move, { id: appointment, start: at(MONDAY, 11) }],
+    [api.booking.cancel, { id: appointment }],
+    [api.customer.updateProfile, { name: 'Cambiato' }],
+    [api.customer.exportData, {}],
+  ];
   return { queries, mutations };
 }
+
+const ENROLL = {
+  name: 'Intruso',
+  phone: '333 111 2222',
+  privacyVersion: PRIVACY_VERSION,
+};
 
 /** Fotografia del database, per verificare che una chiamata rifiutata non abbia scritto nulla. */
 async function snapshot(shop: Shop) {
@@ -88,6 +121,7 @@ async function snapshot(shop: Shop) {
     auditLog: await ctx.db.query('auditLog').collect(),
     blocks: await ctx.db.query('blocks').collect(),
     clients: await ctx.db.query('clients').collect(),
+    limits: await ctx.db.query('limits').collect(),
     services: await ctx.db.query('services').collect(),
     settings: await ctx.db.query('settings').collect(),
     signInFailures: await ctx.db.query('signInFailures').collect(),
@@ -95,6 +129,12 @@ async function snapshot(shop: Shop) {
     trash: await ctx.db.query('trash').collect(),
   }));
 }
+
+const ANNA = { name: 'Anna Verdi', email: 'anna@example.com', phone: '333 000 0009' };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('controllo degli accessi', () => {
   it('chi non è collegato non legge e non scrive nulla', async () => {
@@ -123,13 +163,60 @@ describe('controllo degli accessi', () => {
     expect(await snapshot(shop)).toEqual(before);
   });
 
+  it('un cliente non raggiunge nessuna funzione del negozio', async () => {
+    const shop = await setupOpenShop();
+    const { queries, mutations } = await protectedCalls(shop);
+    const { caller } = await openCustomer(shop.t, ANNA);
+    const before = await snapshot(shop);
+    for (const [reference, args] of queries) {
+      await expectAppError(caller.query(reference, args), 'FORBIDDEN');
+    }
+    for (const [reference, args] of mutations) {
+      await expectAppError(caller.mutation(reference, args), 'FORBIDDEN');
+    }
+    expect(await snapshot(shop)).toEqual(before);
+    expect(await caller.query(api.me.get, {})).toEqual({
+      name: ANNA.name,
+      email: ANNA.email,
+      role: 'customer',
+    });
+  });
+
+  it('le funzioni dei clienti chiedono un account con una scheda e una sessione aperta', async () => {
+    const shop = await setupOpenShop();
+    const { appointment } = await protectedCalls(shop);
+    const { queries, mutations } = customerCalls(shop, appointment);
+    const { userId } = await openCustomer(shop.t, ANNA);
+    const sessionId = await openSession(shop.t, userId);
+    const closed = shop.t.withIdentity({ subject: userId, sessionId });
+    await closeSession(shop.t, sessionId);
+    const before = await snapshot(shop);
+    for (const [caller, code] of [
+      [shop.t, 'UNAUTHENTICATED'],
+      [closed, 'UNAUTHENTICATED'],
+      [shop.stranger, 'FORBIDDEN'],
+      // Nemmeno Milo: per lui ci sono le sue funzioni, che scrivono nel registro chi è stato.
+      [shop.milo, 'FORBIDDEN'],
+    ] as const) {
+      for (const [reference, args] of queries) {
+        await expectAppError(caller.query(reference, args), code);
+      }
+      for (const [reference, args] of mutations) {
+        await expectAppError(caller.mutation(reference, args), code);
+      }
+    }
+    await expectAppError(shop.t.mutation(api.customer.enroll, ENROLL), 'UNAUTHENTICATED');
+    await expectAppError(closed.mutation(api.customer.enroll, ENROLL), 'UNAUTHENTICATED');
+    expect(await snapshot(shop)).toEqual(before);
+  });
+
   it('una sessione chiusa non legge e non scrive più, anche se il gettone non è scaduto', async () => {
     const shop = await setupShop();
     const { queries, mutations } = await protectedCalls(shop);
     // Un secondo dispositivo di Milo, poi scollegato dal primo.
     const sessionId = await openSession(shop.t, 'user-milo');
     const phone = shop.t.withIdentity({ subject: 'user-milo', name: 'Milo', sessionId });
-    expect(await phone.query(api.me.get, {})).toMatchObject({ isStaff: true });
+    expect(await phone.query(api.me.get, {})).toMatchObject({ role: 'staff' });
     await closeSession(shop.t, sessionId);
 
     const before = await snapshot(shop);
@@ -142,7 +229,7 @@ describe('controllo degli accessi', () => {
     expect(await snapshot(shop)).toEqual(before);
     expect(await phone.query(api.me.get, {})).toBeNull();
     // Il dispositivo rimasto collegato continua a lavorare.
-    expect(await shop.milo.query(api.me.get, {})).toMatchObject({ isStaff: true });
+    expect(await shop.milo.query(api.me.get, {})).toMatchObject({ role: 'staff' });
   });
 
   it('un gettone che non nomina una sessione non passa', async () => {
@@ -167,21 +254,25 @@ describe('controllo degli accessi', () => {
   it('me:get dice chi è collegato senza mai dare errore', async () => {
     const shop = await setupShop();
     expect(await shop.t.query(api.me.get, {})).toBeNull();
-    expect(await shop.stranger.query(api.me.get, {})).toMatchObject({ isStaff: false });
+    expect(await shop.stranger.query(api.me.get, {})).toMatchObject({ role: 'new' });
     expect(await shop.milo.query(api.me.get, {})).toEqual({
       name: 'Milo',
       email: 'milo@example.com',
-      isStaff: true,
+      role: 'staff',
     });
   });
 
   it('l’elenco qui sopra copre tutte le funzioni pubbliche', async () => {
     const shop = await setupShop();
-    const { queries, mutations } = await protectedCalls(shop);
-    const covered = new Set(
-      [...queries, ...mutations].map(([reference]) => getFunctionName(reference)),
-    );
-    covered.add('me:get');
+    const { appointment, queries, mutations } = await protectedCalls(shop);
+    const customer = customerCalls(shop, appointment);
+    const covered = new Set([
+      ...PUBLIC_FUNCTIONS,
+      'customer:enroll',
+      ...[...queries, ...mutations, ...customer.queries, ...customer.mutations].map(
+        ([reference]) => getFunctionName(reference),
+      ),
+    ]);
 
     // Si caricano tutti i moduli e si cercano le funzioni esportate come pubbliche:
     // una funzione nuova senza controllo degli accessi fa fallire questo test.

@@ -4,11 +4,17 @@ import { TRASH_DAYS } from '../shared/defaults';
 import { formatPhone } from '../shared/phone';
 import { overlaps } from '../shared/slots';
 import { internal } from './_generated/api';
-import { internalMutation } from './_generated/server';
-import { buildSearchText, findClientByPhone } from './clients';
+import type { Doc } from './_generated/dataModel';
+import { internalMutation, type MutationCtx } from './_generated/server';
+import { buildSearchText, findClientByPhone, repointAudit } from './clients';
 import { appError, staffMutation, staffQuery } from './lib/access';
+import { deleteAuthUser } from './lib/accounts';
 import { recordAudit, SYSTEM_ACTOR } from './lib/audit';
+import { announce } from './lib/notify';
 import { appointmentsInRange, occupiesTime } from './lib/schedule';
+
+/** Quante schede mostra il cestino: ognuna porta con sé tutto il suo storico. */
+const MAX_LIST = 50;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,7 +22,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const list = staffQuery({
   args: {},
   handler: async (ctx) => {
-    const items = await ctx.db.query('trash').withIndex('by_deletedAt').order('desc').take(100);
+    const items = await ctx.db.query('trash').withIndex('by_deletedAt').order('desc').take(MAX_LIST);
     return items.map((item) => ({
       _id: item._id,
       name: item.client.name,
@@ -41,7 +47,8 @@ export const restore = staffMutation({
       throw appError('NOT_FOUND', 'Questa scheda non è più nel cestino.');
     }
     const sameNumber = await findClientByPhone(ctx, item.client.phone);
-    if (sameNumber !== null) {
+    // Chi ha un account può avere lo stesso numero di un'altra scheda: si uniscono dopo.
+    if (sameNumber !== null && item.client.userId === undefined) {
       throw appError(
         'INVALID',
         `Il numero ${formatPhone(item.client.phone)} adesso è di ${sameNumber.name}: togli il numero da quella scheda, poi riprova.`,
@@ -53,6 +60,7 @@ export const restore = staffMutation({
     });
 
     const now = Date.now();
+    const client = await ctx.db.get('clients', clientId);
     let cancelled = 0;
     for (const appointment of item.appointments) {
       let status = appointment.status;
@@ -65,22 +73,39 @@ export const restore = staffMutation({
           cancelled += 1;
         }
       }
-      await ctx.db.insert('appointments', { ...appointment, clientId, status });
+      const id = await ctx.db.insert('appointments', { ...appointment, clientId, status });
+      if (status !== appointment.status && client?.userId !== undefined) {
+        // Il cliente lo sapeva confermato: va avvisato che non lo è più.
+        const { start, end } = appointment;
+        await ctx.db.patch('appointments', id, { told: { status: 'confirmed', start, end, at: now } });
+        await announce(ctx, client, id, 'shop');
+      }
     }
 
     // Le righe del registro che parlavano della vecchia scheda ora indicano la nuova.
-    const entries = await ctx.db
-      .query('auditLog')
-      .withIndex('by_clientId', (q) => q.eq('clientId', item.clientId))
-      .take(1000);
-    for (const entry of entries) {
-      await ctx.db.patch('auditLog', entry._id, { clientId });
-    }
+    await repointAudit(ctx, item.clientId, clientId);
     await ctx.db.delete('trash', args.id);
     await recordAudit(ctx, ctx.staff.name, 'client.restore', { clientId, details: { cancelled } });
     return { clientId, cancelled };
   },
 });
+
+/** Cancella una scheda del cestino, e con lei l'account del cliente se ne aveva uno. */
+async function eraseItem(
+  ctx: MutationCtx,
+  item: Doc<'trash'>,
+  actor: string,
+  automatic: boolean,
+) {
+  if (item.client.userId !== undefined) {
+    await deleteAuthUser(ctx, item.client.userId);
+  }
+  await ctx.db.delete('trash', item._id);
+  await recordAudit(ctx, actor, 'client.erase', {
+    clientId: item.clientId,
+    details: { automatic },
+  });
+}
 
 /** Cancella per sempre una scheda del cestino, senza aspettare la scadenza. */
 export const erase = staffMutation({
@@ -88,11 +113,7 @@ export const erase = staffMutation({
   handler: async (ctx, args) => {
     const item = await ctx.db.get('trash', args.id);
     if (item !== null) {
-      await ctx.db.delete('trash', args.id);
-      await recordAudit(ctx, ctx.staff.name, 'client.erase', {
-        clientId: item.clientId,
-        details: { automatic: false },
-      });
+      await eraseItem(ctx, item, ctx.staff.name, false);
     }
     return null;
   },
@@ -109,11 +130,7 @@ export const purgeExpired = internalMutation({
       .withIndex('by_deletedAt', (q) => q.lt('deletedAt', cutoff))
       .take(20);
     for (const item of expired) {
-      await ctx.db.delete('trash', item._id);
-      await recordAudit(ctx, SYSTEM_ACTOR, 'client.erase', {
-        clientId: item.clientId,
-        details: { automatic: true },
-      });
+      await eraseItem(ctx, item, SYSTEM_ACTOR, true);
     }
     if (expired.length === 20) {
       await ctx.scheduler.runAfter(0, internal.trash.purgeExpired, {});

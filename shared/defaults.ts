@@ -29,6 +29,9 @@ export const DEFAULT_SETTINGS = {
   weeklyHours: DEFAULT_WEEKLY_HOURS,
 };
 
+/** Quante ore prima parte il promemoria, finché Milo non sceglie diversamente. */
+export const DEFAULT_REMINDER_HOURS = 24;
+
 export const DEFAULT_SERVICES = [
   { name: 'Taglio', durationMinutes: 30 },
   { name: 'Taglio + barba', durationMinutes: 45 },
@@ -43,6 +46,9 @@ export const MAX_APPOINTMENT_MINUTES = 8 * 60;
 
 /** Lunghezza minima di una password: la controlla il server, l'app la dice prima di salvare. */
 export const MIN_PASSWORD_LENGTH = 10;
+
+/** Per quanti giorni si conserva il registro delle attività. */
+export const AUDIT_RETENTION_DAYS = 365;
 
 /** Per quanti giorni una scheda eliminata resta nel cestino prima di sparire per sempre. */
 export const TRASH_DAYS = 30;

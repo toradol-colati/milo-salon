@@ -2,8 +2,10 @@
 import betterAuthTest from '@convex-dev/better-auth/test';
 import { convexTest } from 'convex-test';
 import { ConvexError } from 'convex/values';
+import { vi } from 'vitest';
 
 import { isAppErrorData, type AppErrorCode } from '../shared/errors';
+import { PRIVACY_VERSION } from '../shared/privacy';
 import { fromShopTime } from '../shared/time';
 import { api, components } from './_generated/api';
 import schema from './schema';
@@ -111,6 +113,65 @@ export async function setupShop() {
   const luca = await milo.mutation(api.clients.create, { name: 'Luca Rossi', phone: '333 000 0001' });
   const nicolo = await milo.mutation(api.clients.create, { name: 'Nicolò Sartori' });
   return { t, milo, stranger, services, clients: { luca, nicolo } };
+}
+
+/** Impostazioni con cui le prenotazioni dei clienti si possono aprire. */
+export const OPEN_FOR_BOOKING = {
+  address: 'Via Roma 1, Treviso',
+  phone: '0422 123456',
+  legalName: 'Milo di Prova',
+  privacyEmail: 'privacy@example.com',
+  retentionMonths: 24,
+  bookingEnabled: true,
+};
+
+/** Come `setupShop`, con le prenotazioni aperte e un servizio email finto. */
+export async function setupOpenShop() {
+  vi.stubEnv('RESEND_API_KEY', 'chiave-di-prova');
+  vi.stubEnv('EMAIL_FROM', 'Milo Salon <prova@example.com>');
+  const shop = await setupShop();
+  await shop.milo.mutation(api.settings.update, OPEN_FOR_BOOKING);
+  return shop;
+}
+
+/** Un account con l'email verificata (o no), come lo lascia la registrazione, già collegato. */
+export async function openAccount(
+  t: TestDatabase,
+  account: { name: string; email: string; emailVerified?: boolean },
+) {
+  const userId = await t.run(async (ctx) => {
+    const now = Date.now();
+    const user: { _id: string } = await ctx.runMutation(components.betterAuth.adapter.create, {
+      input: {
+        model: 'user',
+        data: { emailVerified: true, ...account, createdAt: now, updatedAt: now },
+      },
+    });
+    return user._id;
+  });
+  const caller = await signIn(t, { subject: userId, name: account.name, email: account.email });
+  return { userId, caller };
+}
+
+/** Un cliente registrato, con la sua scheda in rubrica. */
+export async function openCustomer(
+  t: TestDatabase,
+  account: { name: string; email: string; phone: string },
+) {
+  const { userId, caller } = await openAccount(t, { name: account.name, email: account.email });
+  await caller.mutation(api.customer.enroll, {
+    name: account.name,
+    phone: account.phone,
+    privacyVersion: PRIVACY_VERSION,
+  });
+  const clientId = await t.run(async (ctx) => {
+    const client = await ctx.db
+      .query('clients')
+      .withIndex('by_userId', (q) => q.eq('userId', userId))
+      .unique();
+    return client!._id;
+  });
+  return { userId, caller, clientId };
 }
 
 /** Controlla che la chiamata fallisca con un errore previsto dell'app, e ne restituisce il messaggio. */

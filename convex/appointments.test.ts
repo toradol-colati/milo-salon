@@ -53,8 +53,15 @@ describe('appointments.create', () => {
       end: at(MONDAY, 9, 30),
       status: 'confirmed',
       notes: 'sfumatura alta',
+      source: 'staff',
       serviceId: shop.services.cut,
-      client: { _id: shop.clients.luca, name: 'Luca Rossi', phone: '+393330000001', noShowCount: 0 },
+      client: {
+        _id: shop.clients.luca,
+        name: 'Luca Rossi',
+        phone: '+393330000001',
+        noShowCount: 0,
+        hasAccount: false,
+      },
       service: { _id: shop.services.cut, name: 'Taglio' },
     });
   });

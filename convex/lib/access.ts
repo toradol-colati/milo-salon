@@ -39,10 +39,7 @@ export async function findStaff(ctx: QueryCtx | MutationCtx, identity: UserIdent
 }
 
 async function requireStaff(ctx: QueryCtx | MutationCtx) {
-  const identity = await getCaller(ctx);
-  if (identity === null) {
-    throw appError('UNAUTHENTICATED', 'Accedi per continuare.');
-  }
+  const identity = await requireCaller(ctx);
   const staff = await findStaff(ctx, identity);
   if (staff === null) {
     throw appError('FORBIDDEN', 'Questo account non può gestire l’agenda.');
@@ -64,3 +61,56 @@ export const staffMutation = customMutation(
   mutation,
   customCtx(async (ctx) => ({ staff: await requireStaff(ctx) })),
 );
+
+/** La scheda del cliente a cui appartiene quell'account, oppure `null`. */
+export async function findCustomer(ctx: QueryCtx | MutationCtx, userId: string) {
+  return await ctx.db
+    .query('clients')
+    .withIndex('by_userId', (q) => q.eq('userId', userId))
+    .unique();
+}
+
+async function requireCaller(ctx: QueryCtx | MutationCtx) {
+  const identity = await getCaller(ctx);
+  if (identity === null) {
+    throw appError('UNAUTHENTICATED', 'Accedi per continuare.');
+  }
+  return identity;
+}
+
+async function requireCustomer(ctx: QueryCtx | MutationCtx) {
+  const identity = await requireCaller(ctx);
+  const client = await findCustomer(ctx, identity.subject);
+  if (client === null) {
+    throw appError('FORBIDDEN', 'Questo account non ha ancora un profilo cliente.');
+  }
+  return client;
+}
+
+/**
+ * Query e mutation dei clienti. `ctx.client` è la scheda di chi chiama, trovata
+ * dalla sessione: le funzioni leggono e scrivono solo a partire da lì, e
+ * nessuna accetta l'identificativo di un cliente come argomento.
+ */
+export const customerQuery = customQuery(
+  query,
+  customCtx(async (ctx) => ({ client: await requireCustomer(ctx) })),
+);
+
+export const customerMutation = customMutation(
+  mutation,
+  customCtx(async (ctx) => ({ client: await requireCustomer(ctx) })),
+);
+
+/** Per chi è collegato ma non ha ancora un profilo: serve solo a crearlo. */
+export const accountMutation = customMutation(
+  mutation,
+  customCtx(async (ctx) => ({ identity: await requireCaller(ctx) })),
+);
+
+/**
+ * Query aperta a tutti, anche a chi non ha un account. È un nome diverso da
+ * `query` perché si veda che è una scelta: può restituire solo ciò che il
+ * negozio mostrerebbe in vetrina.
+ */
+export const publicQuery = query;

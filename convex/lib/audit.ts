@@ -10,8 +10,8 @@ import type { MutationCtx } from '../_generated/server';
 /** Chi compare nel registro per le operazioni fatte dal server da solo. */
 export const SYSTEM_ACTOR = 'Sistema';
 
-/** Per quanti giorni si conserva il registro delle attività. */
-export const AUDIT_RETENTION_DAYS = 365;
+/** Chi compare quando a farlo è stato il cliente: il nome sta già nella riga, dalla scheda. */
+export const CUSTOMER_ACTOR = 'Cliente';
 
 export type AuditAction =
   | 'appointment.create'
@@ -25,6 +25,11 @@ export type AuditAction =
   | 'client.restore'
   | 'client.erase'
   | 'client.export'
+  | 'client.merge'
+  | 'client.expire'
+  | 'client.block'
+  | 'customer.join'
+  | 'customer.leave'
   | 'block.create'
   | 'block.remove'
   | 'service.create'
@@ -33,6 +38,7 @@ export type AuditAction =
   | 'auth.sign_in'
   | 'auth.locked'
   | 'auth.password'
+  | 'auth.email'
   | 'auth.two_factor_on'
   | 'auth.two_factor_off'
   | 'auth.sessions_revoked';
@@ -124,6 +130,24 @@ export function describeAudit(action: string, details: AuditDetails, client: str
         : 'Scheda di un cliente cancellata per sempre';
     case 'client.export':
       return `Dati esportati: ${client}`;
+    case 'client.merge':
+      return `Due schede unite in una: ${client}`;
+    case 'client.expire':
+      return `Cliente nel cestino, troppo tempo senza appuntamenti: ${client}`;
+    case 'client.block':
+      return details.blocked === true
+        ? `Prenotazione dall’app sospesa: ${client}`
+        : `Prenotazione dall’app riattivata: ${client}`;
+    case 'customer.join':
+      return details.linked === true
+        ? `Account collegato alla scheda che c’era già: ${client}`
+        : `Nuovo cliente registrato dall’app: ${client}`;
+    case 'customer.leave': {
+      const upcoming = Number(details.upcoming ?? 0);
+      return upcoming > 0
+        ? `Un cliente ha cancellato il suo account: ${count(upcoming, 'appuntamento futuro tolto', 'appuntamenti futuri tolti')} dall’agenda`
+        : 'Un cliente ha cancellato il suo account';
+    }
     case 'block.create': {
       const cancelled = Number(details.cancelled ?? 0);
       const base = `${details.allDay === true ? 'Chiusura aggiunta' : 'Orario bloccato'}: ${describeInterval(details)}`;
@@ -145,6 +169,8 @@ export function describeAudit(action: string, details: AuditDetails, client: str
       return `Accesso all’account di ${details.account} sospeso per 15 minuti: troppe password sbagliate`;
     case 'auth.password':
       return 'Password cambiata';
+    case 'auth.email':
+      return 'Email di accesso cambiata';
     case 'auth.two_factor_on':
       return 'Verifica in due passaggi attivata';
     case 'auth.two_factor_off':

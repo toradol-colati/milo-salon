@@ -5,6 +5,7 @@ import type { Id } from './_generated/dataModel';
 import { findOrCreateClient } from './clients';
 import { appError, staffMutation, staffQuery } from './lib/access';
 import { recordAudit } from './lib/audit';
+import { announce } from './lib/notify';
 import { assertSlotAvailable, isValidInstant, occupiesTime } from './lib/schedule';
 
 function cleanNotes(input: string | undefined): string | undefined {
@@ -32,12 +33,15 @@ export const get = staffQuery({
       end: appointment.end,
       status: appointment.status,
       notes: appointment.notes,
+      source: appointment.source,
       serviceId: appointment.serviceId,
       client: {
         _id: client._id,
         name: client.name,
         phone: client.phone,
         noShowCount: client.noShowCount,
+        /** Vero se l'app lo avvisa da sola dei cambiamenti. */
+        hasAccount: client.userId !== undefined,
       },
       service: { _id: service._id, name: service.name },
     };
@@ -99,6 +103,7 @@ export const create = staffMutation({
       clientId,
       details: { start: slot.start, service: service.name },
     });
+    await announce(ctx, await ctx.db.get('clients', clientId), id, 'shop');
     return id;
   },
 });
@@ -129,6 +134,7 @@ export const reschedule = staffMutation({
       clientId: appointment.clientId,
       details: { from: appointment.start, to: slot.start },
     });
+    await announce(ctx, await ctx.db.get('clients', appointment.clientId), args.id, 'shop');
     return null;
   },
 });
@@ -161,6 +167,7 @@ export const update = staffMutation({
         clientId: appointment.clientId,
         details: { start: appointment.start, service: service.name },
       });
+      await announce(ctx, await ctx.db.get('clients', appointment.clientId), args.id, 'shop');
     }
     if (args.notes !== undefined) {
       const notes = cleanNotes(args.notes);
@@ -202,19 +209,18 @@ export const setStatus = staffMutation({
 
     const noShowChange =
       (args.status === 'no_show' ? 1 : 0) - (appointment.status === 'no_show' ? 1 : 0);
-    if (noShowChange !== 0) {
-      const client = await ctx.db.get('clients', appointment.clientId);
-      if (client !== null) {
-        await ctx.db.patch('clients', client._id, {
-          noShowCount: Math.max(0, client.noShowCount + noShowChange),
-        });
-      }
+    const client = await ctx.db.get('clients', appointment.clientId);
+    if (noShowChange !== 0 && client !== null) {
+      await ctx.db.patch('clients', client._id, {
+        noShowCount: Math.max(0, client.noShowCount + noShowChange),
+      });
     }
     await ctx.db.patch('appointments', args.id, { status: args.status });
     await recordAudit(ctx, ctx.staff.name, 'appointment.status', {
       clientId: appointment.clientId,
       details: { start: appointment.start, status: args.status },
     });
+    await announce(ctx, client, args.id, 'shop');
     return null;
   },
 });

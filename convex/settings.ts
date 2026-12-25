@@ -1,12 +1,15 @@
 import { v } from 'convex/values';
 
 import { DEFAULT_SETTINGS, SLOT_STEP_OPTIONS } from '../shared/defaults';
+import { missingForBooking } from '../shared/booking';
+import { isValidEmail } from '../shared/email';
 import { isValidPhone, normalizePhone } from '../shared/phone';
 import { validateWeeklyHours } from '../shared/slots';
 import type { Doc } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { appError, staffMutation, staffQuery } from './lib/access';
 import { recordAudit } from './lib/audit';
+import { emailReady } from './lib/email';
 import { openingBand } from './schema';
 
 export type Settings = Omit<Doc<'settings'>, '_id' | '_creationTime'>;
@@ -21,7 +24,8 @@ export async function loadSettings(ctx: QueryCtx | MutationCtx): Promise<Setting
 
 export const get = staffQuery({
   args: {},
-  handler: async (ctx) => await loadSettings(ctx),
+  // `emailReady` non è un'impostazione: dice se il server sa spedire email.
+  handler: async (ctx) => ({ ...(await loadSettings(ctx)), emailReady: emailReady() }),
 });
 
 /** Come si chiama ogni impostazione nel registro delle attività. */
@@ -35,6 +39,13 @@ const SETTING_LABELS: Record<keyof Settings, string> = {
   cancellationNoticeMinutes: 'preavviso per disdire',
   bookingHorizonDays: 'giorni prenotabili',
   maxFutureBookingsPerClient: 'prenotazioni per cliente',
+  noShowLimit: 'limite di assenze',
+  reminderHours: 'promemoria',
+  bookingEnabled: 'prenotazioni dei clienti',
+  legalName: 'titolare dei dati',
+  vatNumber: 'partita IVA',
+  privacyEmail: 'email per la privacy',
+  retentionMonths: 'conservazione delle schede',
 };
 
 function assertWholeNumberInRange(value: number, min: number, max: number, label: string) {
@@ -54,6 +65,14 @@ export const update = staffMutation({
     cancellationNoticeMinutes: v.optional(v.number()),
     bookingHorizonDays: v.optional(v.number()),
     maxFutureBookingsPerClient: v.optional(v.number()),
+    noShowLimit: v.optional(v.number()),
+    reminderHours: v.optional(v.number()),
+    bookingEnabled: v.optional(v.boolean()),
+    legalName: v.optional(v.string()),
+    vatNumber: v.optional(v.string()),
+    privacyEmail: v.optional(v.string()),
+    /** `null` toglie la scadenza: le schede restano per sempre. */
+    retentionMonths: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
     const changes: Partial<Settings> = {};
@@ -109,8 +128,58 @@ export const update = staffMutation({
       changes.maxFutureBookingsPerClient = args.maxFutureBookingsPerClient;
     }
 
+    if (args.noShowLimit !== undefined) {
+      assertWholeNumberInRange(args.noShowLimit, 0, 20, 'Limite di assenze');
+      changes.noShowLimit = args.noShowLimit;
+    }
+    if (args.reminderHours !== undefined) {
+      assertWholeNumberInRange(args.reminderHours, 0, 72, 'Ore del promemoria');
+      changes.reminderHours = args.reminderHours;
+    }
+    if (args.legalName !== undefined) {
+      const legalName = args.legalName.trim();
+      if (legalName.length > 120) {
+        throw appError('INVALID', 'Il nome del titolare è troppo lungo.');
+      }
+      changes.legalName = legalName;
+    }
+    if (args.vatNumber !== undefined) {
+      const vatNumber = args.vatNumber.replace(/\s/g, '');
+      if (vatNumber !== '' && !/^\d{11}$/.test(vatNumber)) {
+        throw appError('INVALID', 'La partita IVA ha 11 cifre.');
+      }
+      changes.vatNumber = vatNumber;
+    }
+    if (args.privacyEmail !== undefined) {
+      const privacyEmail = args.privacyEmail.trim().toLowerCase();
+      if (privacyEmail !== '' && !isValidEmail(privacyEmail)) {
+        throw appError('INVALID', 'L’indirizzo email non sembra valido.');
+      }
+      changes.privacyEmail = privacyEmail;
+    }
+    if (args.retentionMonths !== undefined) {
+      if (args.retentionMonths !== null) {
+        assertWholeNumberInRange(args.retentionMonths, 6, 120, 'Mesi di conservazione');
+      }
+      changes.retentionMonths = args.retentionMonths ?? undefined;
+    }
+    if (args.bookingEnabled !== undefined) changes.bookingEnabled = args.bookingEnabled;
+
     const saved = await ctx.db.query('settings').first();
     const before: Settings = saved ?? DEFAULT_SETTINGS;
+    const after = { ...before, ...changes };
+    // Vale aprendo le prenotazioni, e anche dopo: finché sono aperte questi
+    // dati non si possono svuotare, perché l'informativa li mostra.
+    if (after.bookingEnabled === true) {
+      const missing = missingForBooking({
+        ...after,
+        // Se le email si guastano a prenotazioni aperte, Milo deve poter cambiare il resto.
+        emailReady: before.bookingEnabled === true || emailReady(),
+      });
+      if (missing.length > 0) {
+        throw appError('INVALID', `Per aprire le prenotazioni manca: ${missing.join(', ')}.`);
+      }
+    }
     const changed = (Object.keys(changes) as (keyof Settings)[]).filter(
       (key) => JSON.stringify(changes[key]) !== JSON.stringify(before[key]),
     );

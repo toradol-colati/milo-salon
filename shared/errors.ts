@@ -9,7 +9,11 @@ export type AppErrorCode =
   | 'INVALID'
   | 'OVERLAP'
   | 'OUTSIDE_HOURS'
-  | 'BLOCKED';
+  | 'BLOCKED'
+  /** Il cliente deve chiamare il negozio: preavviso scaduto, troppe assenze, prenotazioni chiuse. */
+  | 'CALL_SHOP'
+  /** Troppe operazioni in poco tempo. */
+  | 'TOO_MANY';
 
 export type AppErrorData = { code: AppErrorCode; message: string };
 

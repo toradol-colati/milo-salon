@@ -7,7 +7,10 @@ import { expectAppError, setupShop } from './test.setup';
 describe('settings', () => {
   it('prima di ogni modifica valgono i valori di partenza', async () => {
     const shop = await setupShop();
-    expect(await shop.milo.query(api.settings.get, {})).toEqual(DEFAULT_SETTINGS);
+    expect(await shop.milo.query(api.settings.get, {})).toEqual({
+      ...DEFAULT_SETTINGS,
+      emailReady: false,
+    });
   });
 
   it('modifica solo i campi inviati e li ripulisce', async () => {
@@ -24,6 +27,7 @@ describe('settings', () => {
       address: 'Via Roma 1, Treviso',
       phone: '+390422123456',
       slotStepMinutes: 30,
+      emailReady: false,
     });
     // Resta un solo documento di impostazioni.
     const saved = await shop.t.run(async (ctx) => await ctx.db.query('settings').collect());
@@ -53,13 +57,21 @@ describe('settings', () => {
     await expectAppError(update({ bookingHorizonDays: 0 }), 'INVALID');
     await expectAppError(update({ maxFutureBookingsPerClient: 21 }), 'INVALID');
     await expectAppError(update({ weeklyHours: [[]] }), 'INVALID');
+    await expectAppError(update({ noShowLimit: 21 }), 'INVALID');
+    await expectAppError(update({ reminderHours: 73 }), 'INVALID');
+    await expectAppError(update({ vatNumber: '123' }), 'INVALID');
+    await expectAppError(update({ privacyEmail: 'milo' }), 'INVALID');
+    await expectAppError(update({ retentionMonths: 5 }), 'INVALID');
     await expectAppError(
       update({ weeklyHours: DEFAULT_WEEKLY_HOURS.map(() => [{ start: 600, end: 540 }]) }),
       'INVALID',
     );
     // Un campo valido insieme a uno sbagliato: non si salva nemmeno quello valido.
     await expectAppError(update({ shopName: 'Nuovo nome', slotStepMinutes: 7 }), 'INVALID');
-    expect(await shop.milo.query(api.settings.get, {})).toEqual(DEFAULT_SETTINGS);
+    expect(await shop.milo.query(api.settings.get, {})).toEqual({
+      ...DEFAULT_SETTINGS,
+      emailReady: false,
+    });
   });
 
   it('il telefono del negozio si può togliere', async () => {

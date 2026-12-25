@@ -15,11 +15,25 @@ export const appointmentStatus = v.union(
   v.literal('cancelled_by_client'),
 );
 
-/**
- * Chi ha creato l'appuntamento. Nella versione di prova esiste solo `staff`;
- * `app` arriva con la prenotazione dei clienti.
- */
+/** Chi ha creato l'appuntamento: `staff` Milo, `app` il cliente da solo. */
 export const appointmentSource = v.union(v.literal('staff'), v.literal('app'));
+
+/**
+ * Ciò che una scheda ha in più quando il cliente ha un account. Sta sulla
+ * scheda e non in una tabella a parte: ogni chiamata di un cliente parte da
+ * `userId`, e così trova tutto con una lettura sola.
+ */
+const customerFields = {
+  /** L'id dell'utente di Better Auth. Assente se il cliente non ha un account. */
+  userId: v.optional(v.string()),
+  /** Vero se Milo ha deciso che questo cliente prenota solo chiamando. */
+  bookingBlocked: v.optional(v.boolean()),
+  /** Vero se il cliente non vuole il promemoria prima dell'appuntamento. */
+  remindersOff: v.optional(v.boolean()),
+  /** Quando ha confermato di aver letto l'informativa, e quale versione. */
+  privacyAcceptedAt: v.optional(v.number()),
+  privacyVersion: v.optional(v.string()),
+};
 
 export default defineSchema({
   /** Chi può usare l'agenda. `userId` è l'id utente di Better Auth. */
@@ -37,11 +51,23 @@ export default defineSchema({
     /** Sette elenchi di fasce, da lunedì a domenica. */
     weeklyHours: v.array(v.array(openingBand)),
     slotStepMinutes: v.number(),
-    /** Regole per la prenotazione dei clienti (v1). */
+    /** Regole per la prenotazione dei clienti. */
     minAdvanceMinutes: v.number(),
     cancellationNoticeMinutes: v.number(),
     bookingHorizonDays: v.number(),
     maxFutureBookingsPerClient: v.number(),
+    /** Dopo quante assenze si prenota solo chiamando. Zero o assente: mai. */
+    noShowLimit: v.optional(v.number()),
+    /** Quante ore prima parte il promemoria. Zero: nessuno. Assente: DEFAULT_REMINDER_HOURS. */
+    reminderHours: v.optional(v.number()),
+    /** Vero quando i clienti possono registrarsi e prenotare. */
+    bookingEnabled: v.optional(v.boolean()),
+    /** Chi risponde dei dati (il titolare del trattamento): compare nell'informativa. */
+    legalName: v.optional(v.string()),
+    vatNumber: v.optional(v.string()),
+    privacyEmail: v.optional(v.string()),
+    /** Dopo quanti mesi senza appuntamenti una scheda si elimina. Assente: mai. */
+    retentionMonths: v.optional(v.number()),
   }),
 
   services: defineTable({
@@ -62,8 +88,11 @@ export default defineSchema({
     noShowCount: v.number(),
     /** Nome senza accenti in minuscolo, poi il telefono: per la ricerca e l'ordine alfabetico. */
     searchText: v.string(),
+    ...customerFields,
   })
     .index('by_phone', ['phone'])
+    .index('by_email', ['email'])
+    .index('by_userId', ['userId'])
     .index('by_searchText', ['searchText'])
     .searchIndex('search', { searchField: 'searchText' }),
 
@@ -76,6 +105,16 @@ export default defineSchema({
     status: appointmentStatus,
     source: appointmentSource,
     notes: v.optional(v.string()),
+    /**
+     * L'ultima cosa detta per email al cliente su questo appuntamento, e
+     * quando. Confrontandola con lo stato di adesso si sa se c'è una novità
+     * da scrivergli (convex/emails.ts).
+     */
+    told: v.optional(
+      v.object({ status: appointmentStatus, start: v.number(), end: v.number(), at: v.number() }),
+    ),
+    /** L'orario per cui è già partito il promemoria. */
+    remindedStart: v.optional(v.number()),
   })
     .index('by_start', ['start'])
     .index('by_client_start', ['clientId', 'start']),
@@ -87,7 +126,11 @@ export default defineSchema({
     /** Vero per i blocchi a giornate intere (ferie, chiusure). */
     allDay: v.boolean(),
     reason: v.optional(v.string()),
-  }).index('by_end', ['end']),
+  })
+    .index('by_end', ['end'])
+    // Le chiusure lunghe sono poche, i blocchi di qualche ora molti: tenerli
+    // separati evita di rileggere tutti quelli dell'anno a ogni agenda.
+    .index('by_allDay_end', ['allDay', 'end']),
 
   /**
    * Il cestino: una scheda cliente eliminata, con i suoi appuntamenti, così
@@ -105,6 +148,7 @@ export default defineSchema({
       email: v.optional(v.string()),
       notes: v.optional(v.string()),
       noShowCount: v.number(),
+      ...customerFields,
     }),
     appointments: v.array(
       v.object({
@@ -118,7 +162,8 @@ export default defineSchema({
     ),
   })
     .index('by_deletedAt', ['deletedAt'])
-    .index('by_clientId', ['clientId']),
+    .index('by_clientId', ['clientId'])
+    .index('by_userId', ['client.userId']),
 
   /**
    * Registro delle attività: chi ha fatto cosa e quando (`_creationTime`).
@@ -151,4 +196,18 @@ export default defineSchema({
   })
     .index('by_key', ['key'])
     .index('by_updatedAt', ['updatedAt']),
+
+  /**
+   * Contatori contro gli abusi: codici inviati, prenotazioni in un giorno
+   * (convex/lib/limits.ts). Le chiavi non contengono indirizzi in chiaro.
+   */
+  limits: defineTable({
+    key: v.string(),
+    count: v.number(),
+    /** Inizio e fine del periodo in cui si conta. */
+    since: v.number(),
+    until: v.number(),
+  })
+    .index('by_key', ['key'])
+    .index('by_until', ['until']),
 });

@@ -35,14 +35,14 @@ describe('setup', () => {
   it('grantStaff abilita un account, senza doppioni', async () => {
     const t = newDatabase();
     const milo = await signIn(t, { subject: 'user-1' });
-    expect(await milo.query(api.me.get, {})).toMatchObject({ isStaff: false });
+    expect(await milo.query(api.me.get, {})).toMatchObject({ role: 'new' });
     await t.mutation(internal.setup.grantStaff, { userId: 'user-1', name: 'Milo' });
     await t.mutation(internal.setup.grantStaff, { userId: 'user-1', name: 'Milo' });
-    expect(await milo.query(api.me.get, {})).toMatchObject({ isStaff: true, name: 'Milo' });
+    expect(await milo.query(api.me.get, {})).toMatchObject({ role: 'staff', name: 'Milo' });
     expect(await t.run(async (ctx) => await ctx.db.query('staff').collect())).toHaveLength(1);
     // Un altro account resta fuori.
     const other = await signIn(t, { subject: 'user-2' });
-    expect(await other.query(api.me.get, {})).toMatchObject({ isStaff: false });
+    expect(await other.query(api.me.get, {})).toMatchObject({ role: 'new' });
   });
 
   it('seedDemo riempie due settimane senza sovrapposizioni e dentro l’orario', async () => {

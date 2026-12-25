@@ -1,10 +1,11 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 
+import { AUDIT_RETENTION_DAYS } from '../shared/defaults';
 import { internal } from './_generated/api';
 import { internalMutation, type QueryCtx } from './_generated/server';
 import { staffQuery } from './lib/access';
-import { AUDIT_RETENTION_DAYS, describeAudit, recordAudit } from './lib/audit';
+import { describeAudit, recordAudit } from './lib/audit';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PAGE = 100;
@@ -63,6 +64,7 @@ export const recordAuth = internalMutation({
     action: v.union(
       v.literal('auth.sign_in'),
       v.literal('auth.password'),
+      v.literal('auth.email'),
       v.literal('auth.two_factor_on'),
       v.literal('auth.two_factor_off'),
       v.literal('auth.sessions_revoked'),

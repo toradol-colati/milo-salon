@@ -62,16 +62,28 @@ async function assertPassword(password: string) {
   }
 }
 
+type AuthContext = Awaited<
+  ReturnType<typeof betterAuth<ReturnType<typeof createAuthOptions>>>['$context']
+>;
+
+/** Mette una password nuova e chiude tutti i collegamenti di quell'account. */
+async function replacePassword(authContext: AuthContext, userId: string, password: string) {
+  const hash = await authContext.password.hash(password);
+  await authContext.internalAdapter.updatePassword(userId, hash);
+  await authContext.internalAdapter.deleteUserSessions(userId);
+}
+
 /**
  * Crea l'account di chi lavora in negozio e lo abilita all'agenda.
- * La registrazione dall'app è spenta: questo è l'unico modo di creare un account.
+ * Dall'app si registrano solo i clienti: questo è l'unico modo di diventare
+ * chi gestisce l'agenda.
  */
 export const createAdmin = internalAction({
   args: { email: v.string(), password: v.string(), name: v.string() },
   handler: async (ctx, args) => {
     await assertPassword(args.password);
     const email = args.email.trim().toLowerCase();
-    const auth = betterAuth(createAuthOptions(ctx, { allowSignUp: true }));
+    const auth = betterAuth(createAuthOptions(ctx, { fromTerminal: true }));
     const authContext = await auth.$context;
 
     const existing = await authContext.internalAdapter.findUserByEmail(email);
@@ -79,12 +91,22 @@ export const createAdmin = internalAction({
     let message: string;
     if (existing !== null) {
       userId = existing.user.id;
-      message = `L'account ${email} esisteva già: ora può usare l'agenda. La password non è cambiata.`;
+      if (existing.user.emailVerified) {
+        message = `L'account ${email} esisteva già: ora può usare l'agenda. La password non è cambiata.`;
+      } else {
+        // Nessuno ha mai dimostrato che l'email sia sua: potrebbe averlo creato
+        // un estraneo, con una password che conosce lui. Vale quella di adesso.
+        await replacePassword(authContext, userId, args.password);
+        await authContext.internalAdapter.updateUser(userId, { emailVerified: true });
+        message = `L'account ${email} esisteva ma non era confermato: ora può usare l'agenda, con la password appena scritta.`;
+      }
     } else {
       const created = await auth.api.signUpEmail({
         body: { email, password: args.password, name: args.name },
       });
       userId = created.user.id;
+      // L'email la garantisce chi crea l'account: niente codice.
+      await authContext.internalAdapter.updateUser(userId, { emailVerified: true });
       message = `Account creato per ${email}.`;
     }
     await ctx.runMutation(internal.setup.grantStaff, { userId, name: args.name });
@@ -105,9 +127,9 @@ export const setPassword = internalAction({
     if (found === null) {
       throw new Error(`Nessun account con l'email ${email}.`);
     }
-    const hash = await authContext.password.hash(args.password);
-    await authContext.internalAdapter.updatePassword(found.user.id, hash);
-    await authContext.internalAdapter.deleteUserSessions(found.user.id);
+    await replacePassword(authContext, found.user.id, args.password);
+    // Chi usa il terminale garantisce anche per l'email.
+    await authContext.internalAdapter.updateUser(found.user.id, { emailVerified: true });
     // Se l'accesso era sospeso per troppi tentativi, con la password nuova si riparte.
     await ctx.runMutation(internal.signInGuard.unlock, { email });
     return `Password aggiornata per ${email}. Tutti i dispositivi dovranno accedere di nuovo.`;

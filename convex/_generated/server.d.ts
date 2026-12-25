@@ -32,6 +32,9 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly ALLOW_EXPO_GO: "true" | "false" | undefined;
   readonly BETTER_AUTH_SECRET: string;
+  readonly EMAIL_API_URL: string | undefined;
+  readonly EMAIL_FROM: string | undefined;
+  readonly RESEND_API_KEY: string | undefined;
   readonly SITE_URL: string | undefined;
 };
 

@@ -11,8 +11,11 @@ type Ctx = QueryCtx | MutationCtx;
 
 const MAX_APPOINTMENT_MS = MAX_APPOINTMENT_MINUTES * MINUTE_MS;
 
-/** Durata massima di un blocco: un anno. Limita anche le letture di `blocksInRange`. */
+/** Durata massima di una chiusura a giornate intere: un anno. Limita anche le letture di `blocksInRange`. */
 export const MAX_BLOCK_MS = 366 * 24 * 60 * 60 * 1000;
+
+/** Durata massima di un blocco a ore: un giorno, che al cambio dell'ora ne dura 25. */
+export const MAX_TIMED_BLOCK_MS = 25 * 60 * 60 * 1000;
 
 /** Un appuntamento disdetto non occupa più il suo orario. */
 export function occupiesTime(appointment: Doc<'appointments'>): boolean {
@@ -34,13 +37,21 @@ export async function appointmentsInRange(ctx: Ctx, range: Interval) {
 }
 
 export async function blocksInRange(ctx: Ctx, range: Interval) {
-  // Un blocco che tocca l'intervallo finisce dopo il suo inizio e, durando al
-  // massimo MAX_BLOCK_MS, non oltre la sua fine più quella durata.
-  const candidates = await ctx.db
-    .query('blocks')
-    .withIndex('by_end', (q) => q.gt('end', range.start).lte('end', range.end + MAX_BLOCK_MS))
-    .collect();
-  return candidates.filter((block) => block.start < range.end);
+  // Un blocco che tocca l'intervallo finisce dopo il suo inizio e non oltre la
+  // sua fine più la durata massima, che per i blocchi a ore è molto più corta:
+  // così una pausa bloccata ogni giorno dell'anno non si rilegge ogni volta.
+  const ending = (allDay: boolean, maxDuration: number) =>
+    ctx.db
+      .query('blocks')
+      .withIndex('by_allDay_end', (q) =>
+        q.eq('allDay', allDay).gt('end', range.start).lte('end', range.end + maxDuration),
+      )
+      .collect();
+  const candidates = await Promise.all([
+    ending(false, MAX_TIMED_BLOCK_MS),
+    ending(true, MAX_BLOCK_MS),
+  ]);
+  return candidates.flat().filter((block) => block.start < range.end);
 }
 
 /**

@@ -262,9 +262,18 @@ describe('clients', () => {
         durata_minuti: 45,
         servizio: 'Taglio + barba',
         stato: 'non si è presentato',
+        preso_da: 'negozio',
         nota: 'sfumatura alta',
       },
-      { giorno: TUESDAY, ora: '15:30', durata_minuti: 30, servizio: 'Taglio', stato: 'confermato', nota: null },
+      {
+        giorno: TUESDAY,
+        ora: '15:30',
+        durata_minuti: 30,
+        servizio: 'Taglio',
+        stato: 'confermato',
+        preso_da: 'negozio',
+        nota: null,
+      },
     ]);
     await expectAppError(
       shop.milo.mutation(api.clients.exportData, { id: (await removed(shop)) }),

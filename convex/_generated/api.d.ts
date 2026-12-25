@@ -8,16 +8,25 @@
  * @module
  */
 
+import type * as accounts from "../accounts.js";
 import type * as agenda from "../agenda.js";
 import type * as appointments from "../appointments.js";
 import type * as audit from "../audit.js";
 import type * as auth from "../auth.js";
 import type * as blocks from "../blocks.js";
+import type * as booking from "../booking.js";
 import type * as clients from "../clients.js";
 import type * as crons from "../crons.js";
+import type * as customer from "../customer.js";
+import type * as emails from "../emails.js";
 import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_accounts from "../lib/accounts.js";
 import type * as lib_audit from "../lib/audit.js";
+import type * as lib_availability from "../lib/availability.js";
+import type * as lib_email from "../lib/email.js";
+import type * as lib_limits from "../lib/limits.js";
+import type * as lib_notify from "../lib/notify.js";
 import type * as lib_passwords from "../lib/passwords.js";
 import type * as lib_schedule from "../lib/schedule.js";
 import type * as me from "../me.js";
@@ -34,16 +43,25 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accounts: typeof accounts;
   agenda: typeof agenda;
   appointments: typeof appointments;
   audit: typeof audit;
   auth: typeof auth;
   blocks: typeof blocks;
+  booking: typeof booking;
   clients: typeof clients;
   crons: typeof crons;
+  customer: typeof customer;
+  emails: typeof emails;
   http: typeof http;
   "lib/access": typeof lib_access;
+  "lib/accounts": typeof lib_accounts;
   "lib/audit": typeof lib_audit;
+  "lib/availability": typeof lib_availability;
+  "lib/email": typeof lib_email;
+  "lib/limits": typeof lib_limits;
+  "lib/notify": typeof lib_notify;
   "lib/passwords": typeof lib_passwords;
   "lib/schedule": typeof lib_schedule;
   me: typeof me;

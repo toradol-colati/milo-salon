@@ -1,13 +1,15 @@
 import { paginationOptsValidator } from 'convex/server';
 import { v } from 'convex/values';
 
+import { isValidEmail } from '../shared/email';
 import { formatMinutes } from '../shared/format';
 import { isValidPhone, normalizePhone } from '../shared/phone';
-import { MINUTE_MS, toShopTime } from '../shared/time';
+import { addMonths, dayBounds, MINUTE_MS, toShopTime } from '../shared/time';
+import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import type { MutationCtx, QueryCtx } from './_generated/server';
+import { internalMutation, type MutationCtx, type QueryCtx } from './_generated/server';
 import { appError, staffMutation, staffQuery } from './lib/access';
-import { recordAudit } from './lib/audit';
+import { recordAudit, SYSTEM_ACTOR } from './lib/audit';
 import { loadSettings } from './settings';
 
 /** Minuscolo e senza accenti: "Nicolò" si trova anche scrivendo "nicolo". */
@@ -29,6 +31,11 @@ const MAX_PAGE = 100;
 
 /** Quanti clienti propone la scelta rapida di un nuovo appuntamento. */
 const SUGGESTIONS = 7;
+
+const MAX_NOTES = 1000;
+
+/** Quante altre schede con lo stesso numero si guardano. */
+const MAX_DUPLICATES = 5;
 
 /** Tetto agli appuntamenti di una scheda che si possono esportare o mettere nel cestino. */
 export const MAX_CLIENT_APPOINTMENTS = 1000;
@@ -54,7 +61,7 @@ export function buildSearchText(name: string, phone: string): string {
 
 type ClientInput = { name: string; phone?: string; email?: string; notes?: string };
 
-function cleanClientInput(input: ClientInput) {
+export function cleanClientInput(input: ClientInput) {
   const name = input.name.trim().replace(/\s+/g, ' ');
   if (name.length === 0 || name.length > 60) {
     throw appError('INVALID', 'Il nome deve avere tra 1 e 60 caratteri.');
@@ -64,12 +71,12 @@ function cleanClientInput(input: ClientInput) {
     throw appError('INVALID', 'Il numero di telefono non sembra valido.');
   }
   const email = (input.email ?? '').trim().toLowerCase();
-  if (email !== '' && (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+  if (email !== '' && !isValidEmail(email)) {
     throw appError('INVALID', 'L’indirizzo email non sembra valido.');
   }
   const notes = (input.notes ?? '').trim();
-  if (notes.length > 1000) {
-    throw appError('INVALID', 'Le note sono troppo lunghe (massimo 1000 caratteri).');
+  if (notes.length > MAX_NOTES) {
+    throw appError('INVALID', `Le note sono troppo lunghe (massimo ${MAX_NOTES} caratteri).`);
   }
   return {
     name,
@@ -82,10 +89,13 @@ function cleanClientInput(input: ClientInput) {
 
 export async function findClientByPhone(ctx: QueryCtx | MutationCtx, phone: string) {
   if (phone === '') return null;
-  return await ctx.db
+  const found = await ctx.db
     .query('clients')
     .withIndex('by_phone', (q) => q.eq('phone', phone))
-    .first();
+    .take(MAX_DUPLICATES + 1);
+  // Un cliente può registrarsi con un numero che era già in rubrica: finché
+  // Milo non unisce le due schede, quella scritta da lui viene prima.
+  return found.find((client) => client.userId === undefined) ?? found[0] ?? null;
 }
 
 /**
@@ -98,7 +108,17 @@ export async function findOrCreateClient(
 ): Promise<{ id: Id<'clients'>; created: boolean }> {
   const client = cleanClientInput(input);
   const existing = await findClientByPhone(ctx, client.phone);
-  if (existing !== null) return { id: existing._id, created: false };
+  if (existing !== null) {
+    // Il numero di chi si registra non è verificato: se il nome non coincide,
+    // questa persona vedrebbe nell'app l'appuntamento di un'altra.
+    if (existing.userId !== undefined && fold(existing.name) !== fold(client.name)) {
+      throw appError(
+        'INVALID',
+        `Questo numero è di ${existing.name}, che prenota dall’app. Se è lui sceglilo dalla rubrica, altrimenti lascia vuoto il telefono.`,
+      );
+    }
+    return { id: existing._id, created: false };
+  }
   const id = await ctx.db.insert('clients', { ...client, noShowCount: 0 });
   return { id, created: true };
 }
@@ -159,16 +179,14 @@ export const suggest = staffQuery({
   },
 });
 
-/** I nomi dei servizi di un gruppo di appuntamenti, leggendo ogni servizio una volta sola. */
-async function serviceNames(ctx: QueryCtx | MutationCtx, appointments: Doc<'appointments'>[]) {
-  const names = new Map<Id<'services'>, string>();
-  for (const appointment of appointments) {
-    if (!names.has(appointment.serviceId)) {
-      const service = await ctx.db.get('services', appointment.serviceId);
-      names.set(appointment.serviceId, service?.name ?? 'Servizio');
-    }
-  }
-  return names;
+/** I servizi di un gruppo di appuntamenti, leggendo ognuno una volta sola. */
+export async function loadServices(
+  ctx: QueryCtx | MutationCtx,
+  appointments: { serviceId: Id<'services'> }[],
+) {
+  const ids = [...new Set(appointments.map((appointment) => appointment.serviceId))];
+  const services = await Promise.all(ids.map((id) => ctx.db.get('services', id)));
+  return new Map(ids.map((id, index) => [id, services[index]]));
 }
 
 export const get = staffQuery({
@@ -181,7 +199,14 @@ export const get = staffQuery({
       .withIndex('by_client_start', (q) => q.eq('clientId', args.id))
       .order('desc')
       .take(50);
-    const names = await serviceNames(ctx, appointments);
+    const services = await loadServices(ctx, appointments);
+    const sameNumber =
+      client.phone === ''
+        ? []
+        : await ctx.db
+            .query('clients')
+            .withIndex('by_phone', (q) => q.eq('phone', client.phone))
+            .take(MAX_DUPLICATES + 1);
     return {
       client: {
         _id: client._id,
@@ -190,13 +215,23 @@ export const get = staffQuery({
         email: client.email,
         notes: client.notes,
         noShowCount: client.noShowCount,
+        hasAccount: client.userId !== undefined,
+        bookingBlocked: client.bookingBlocked === true,
       },
+      /** Altre schede con lo stesso numero: forse è la stessa persona. */
+      duplicates: sameNumber
+        .filter((other) => other._id !== client._id)
+        .map((other) => ({
+          _id: other._id,
+          name: other.name,
+          hasAccount: other.userId !== undefined,
+        })),
       history: appointments.map((appointment) => ({
         _id: appointment._id,
         start: appointment.start,
         end: appointment.end,
         status: appointment.status,
-        serviceName: names.get(appointment.serviceId)!,
+        serviceName: services.get(appointment.serviceId)?.name ?? 'Servizio',
       })),
     };
   },
@@ -237,9 +272,14 @@ export const update = staffMutation({
       throw appError('NOT_FOUND', 'Cliente non trovato.');
     }
     const client = cleanClientInput(args);
-    const existing = await findClientByPhone(ctx, client.phone);
-    if (existing !== null && existing._id !== args.id) {
-      throw appError('INVALID', `Questo numero è già in rubrica: ${existing.name}.`);
+    if (current.userId !== undefined && client.email !== current.email) {
+      throw appError('INVALID', 'L’email di chi ha un account la cambia lui, dal suo profilo.');
+    }
+    if (client.phone !== current.phone) {
+      const existing = await findClientByPhone(ctx, client.phone);
+      if (existing !== null && existing._id !== args.id) {
+        throw appError('INVALID', `Questo numero è già in rubrica: ${existing.name}.`);
+      }
     }
     const changed = (Object.keys(FIELD_LABELS) as (keyof typeof FIELD_LABELS)[]).filter(
       (field) => client[field] !== current[field],
@@ -265,45 +305,160 @@ async function allAppointments(ctx: MutationCtx, clientId: Id<'clients'>) {
   return appointments;
 }
 
+/** Toglie una scheda dalla rubrica e la mette nel cestino con tutto il suo storico. */
+export async function moveToTrash(ctx: MutationCtx, client: Doc<'clients'>) {
+  const appointments = await allAppointments(ctx, client._id);
+  const { _id, _creationTime, searchText: _searchText, ...card } = client;
+  const trashId = await ctx.db.insert('trash', {
+    clientId: _id,
+    deletedAt: Date.now(),
+    client: card,
+    appointments: appointments.map((appointment) => ({
+      serviceId: appointment.serviceId,
+      start: appointment.start,
+      end: appointment.end,
+      status: appointment.status,
+      source: appointment.source,
+      notes: appointment.notes,
+    })),
+  });
+  for (const appointment of appointments) {
+    await ctx.db.delete('appointments', appointment._id);
+  }
+  await ctx.db.delete('clients', _id);
+  return { trashId, appointments: appointments.length };
+}
+
 /**
  * Sposta nel cestino il cliente con tutto il suo storico. Da lì si può
  * riprendere per TRASH_DAYS giorni, o cancellare subito per sempre
- * (convex/trash.ts). Gli orari dei suoi appuntamenti tornano liberi.
+ * (convex/trash.ts). Gli orari dei suoi appuntamenti tornano liberi. Se ha un
+ * account, finché è nel cestino non può prenotare.
  */
 export const remove = staffMutation({
   args: { id: v.id('clients') },
   handler: async (ctx, args) => {
     const client = await ctx.db.get('clients', args.id);
     if (client === null) return null;
-    const appointments = await allAppointments(ctx, args.id);
-    const trashId = await ctx.db.insert('trash', {
-      clientId: args.id,
-      deletedAt: Date.now(),
-      client: {
-        name: client.name,
-        phone: client.phone,
-        email: client.email,
-        notes: client.notes,
-        noShowCount: client.noShowCount,
-      },
-      appointments: appointments.map((appointment) => ({
-        serviceId: appointment.serviceId,
-        start: appointment.start,
-        end: appointment.end,
-        status: appointment.status,
-        source: appointment.source,
-        notes: appointment.notes,
-      })),
-    });
-    for (const appointment of appointments) {
-      await ctx.db.delete('appointments', appointment._id);
-    }
-    await ctx.db.delete('clients', args.id);
+    const { trashId, appointments } = await moveToTrash(ctx, client);
     await recordAudit(ctx, ctx.staff.name, 'client.trash', {
       clientId: args.id,
-      details: { appointments: appointments.length },
+      details: { appointments },
     });
     return trashId;
+  },
+});
+
+/** Sospende o riattiva la prenotazione dall'app per un cliente: le telefonate restano. */
+export const setBookingBlocked = staffMutation({
+  args: { id: v.id('clients'), blocked: v.boolean() },
+  handler: async (ctx, args) => {
+    const client = await ctx.db.get('clients', args.id);
+    if (client === null) {
+      throw appError('NOT_FOUND', 'Cliente non trovato.');
+    }
+    if ((client.bookingBlocked === true) === args.blocked) return null;
+    await ctx.db.patch('clients', args.id, { bookingBlocked: args.blocked ? true : undefined });
+    await recordAudit(ctx, ctx.staff.name, 'client.block', {
+      clientId: args.id,
+      details: { blocked: args.blocked },
+    });
+    return null;
+  },
+});
+
+/** Le righe del registro che parlavano di una scheda ne indicano un'altra. */
+export async function repointAudit(ctx: MutationCtx, from: string, to: Id<'clients'>) {
+  const entries = await ctx.db
+    .query('auditLog')
+    .withIndex('by_clientId', (q) => q.eq('clientId', from))
+    .take(1000);
+  for (const entry of entries) {
+    await ctx.db.patch('auditLog', entry._id, { clientId: to });
+  }
+}
+
+/**
+ * Unisce due schede della stessa persona: succede quando un cliente che era
+ * già in rubrica si registra da solo. Resta `into`, che riceve appuntamenti,
+ * note, assenze e, se `from` lo aveva, l'account.
+ */
+export const merge = staffMutation({
+  args: { from: v.id('clients'), into: v.id('clients') },
+  handler: async (ctx, args) => {
+    if (args.from === args.into) {
+      throw appError('INVALID', 'Sono la stessa scheda.');
+    }
+    const [from, into] = await Promise.all([
+      ctx.db.get('clients', args.from),
+      ctx.db.get('clients', args.into),
+    ]);
+    if (from === null || into === null) {
+      throw appError('NOT_FOUND', 'Cliente non trovato.');
+    }
+    if (from.userId !== undefined && into.userId !== undefined) {
+      throw appError('INVALID', 'Hanno tutti e due un account: non si possono unire.');
+    }
+    const appointments = await allAppointments(ctx, args.from);
+    const owner = from.userId !== undefined ? from : into;
+    const notes = [into.notes, from.notes].filter(Boolean).join('\n').slice(0, MAX_NOTES);
+    const phone = into.phone === '' ? from.phone : into.phone;
+    await ctx.db.delete('clients', args.from);
+    await ctx.db.patch('clients', args.into, {
+      phone,
+      searchText: buildSearchText(into.name, phone),
+      email: owner.email ?? into.email ?? from.email,
+      notes: notes === '' ? undefined : notes,
+      noShowCount: into.noShowCount + from.noShowCount,
+      userId: owner.userId,
+      privacyAcceptedAt: owner.privacyAcceptedAt,
+      privacyVersion: owner.privacyVersion,
+      remindersOff: owner.remindersOff,
+      bookingBlocked: from.bookingBlocked === true || into.bookingBlocked === true ? true : undefined,
+    });
+    for (const appointment of appointments) {
+      await ctx.db.patch('appointments', appointment._id, { clientId: args.into });
+    }
+    await repointAudit(ctx, args.from, args.into);
+    await recordAudit(ctx, ctx.staff.name, 'client.merge', { clientId: args.into });
+    return null;
+  },
+});
+
+/** Quante schede controlla per volta la pulizia di quelle vecchie. */
+const EXPIRE_BATCH = 100;
+
+/**
+ * Pulizia settimanale: mette nel cestino chi non viene da più mesi di quelli
+ * scelti da Milo (`retentionMonths`). Senza una scelta non tocca nulla.
+ */
+export const expireInactive = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { retentionMonths } = await loadSettings(ctx);
+    if (retentionMonths === undefined) return null;
+    const { dateKey } = toShopTime(Date.now());
+    const cutoff = dayBounds(addMonths(dateKey, -retentionMonths)).start;
+    const result = await ctx.db
+      .query('clients')
+      .paginate({ cursor: args.cursor ?? null, numItems: EXPIRE_BATCH });
+    for (const client of result.page) {
+      if (client._creationTime >= cutoff) continue;
+      const last = await ctx.db
+        .query('appointments')
+        .withIndex('by_client_start', (q) => q.eq('clientId', client._id))
+        .order('desc')
+        .first();
+      if (last !== null && last.start >= cutoff) continue;
+      await moveToTrash(ctx, client);
+      await recordAudit(ctx, SYSTEM_ACTOR, 'client.expire', { clientId: client._id });
+    }
+    if (!result.isDone) {
+      await ctx.scheduler.runAfter(0, internal.clients.expireInactive, {
+        cursor: result.continueCursor,
+      });
+    }
+    return null;
   },
 });
 
@@ -317,9 +472,45 @@ const STATUS_LABELS: Record<Doc<'appointments'>['status'], string> = {
 
 /**
  * Tutti i dati che l'app conserva su un cliente, in una forma che si può
- * consegnare a lui se li chiede (diritto di accesso e portabilità). È una
- * mutation e non una query perché la consegna va annotata nel registro.
+ * consegnare a lui (diritto di accesso e portabilità).
  */
+export async function describeClientData(ctx: MutationCtx, client: Doc<'clients'>) {
+  const appointments = await allAppointments(ctx, client._id);
+  const services = await loadServices(ctx, appointments);
+  const settings = await loadSettings(ctx);
+  const day = (instant: number) => toShopTime(instant).dateKey;
+  return {
+    negozio: settings.shopName,
+    esportato_il: day(Date.now()),
+    cliente: {
+      nome: client.name,
+      telefono: client.phone === '' ? null : client.phone,
+      email: client.email ?? null,
+      note: client.notes ?? null,
+      assenze: client.noShowCount,
+      in_rubrica_dal: day(client._creationTime),
+      ha_un_account: client.userId !== undefined,
+      informativa_letta_il:
+        client.privacyAcceptedAt === undefined ? null : day(client.privacyAcceptedAt),
+      promemoria: client.remindersOff !== true,
+      prenotazione_dall_app_sospesa: client.bookingBlocked === true,
+    },
+    appuntamenti: appointments.map((appointment) => {
+      const start = toShopTime(appointment.start);
+      return {
+        giorno: start.dateKey,
+        ora: formatMinutes(start.minutes),
+        durata_minuti: (appointment.end - appointment.start) / MINUTE_MS,
+        servizio: services.get(appointment.serviceId)?.name ?? 'Servizio',
+        stato: STATUS_LABELS[appointment.status],
+        preso_da: appointment.source === 'app' ? 'cliente' : 'negozio',
+        nota: appointment.notes ?? null,
+      };
+    }),
+  };
+}
+
+/** È una mutation e non una query perché la consegna va annotata nel registro. */
 export const exportData = staffMutation({
   args: { id: v.id('clients') },
   handler: async (ctx, args) => {
@@ -327,32 +518,8 @@ export const exportData = staffMutation({
     if (client === null) {
       throw appError('NOT_FOUND', 'Cliente non trovato.');
     }
-    const appointments = await allAppointments(ctx, args.id);
-    const names = await serviceNames(ctx, appointments);
-    const settings = await loadSettings(ctx);
+    const data = await describeClientData(ctx, client);
     await recordAudit(ctx, ctx.staff.name, 'client.export', { clientId: args.id });
-    return {
-      negozio: settings.shopName,
-      esportato_il: toShopTime(Date.now()).dateKey,
-      cliente: {
-        nome: client.name,
-        telefono: client.phone === '' ? null : client.phone,
-        email: client.email ?? null,
-        note: client.notes ?? null,
-        assenze: client.noShowCount,
-        in_rubrica_dal: toShopTime(client._creationTime).dateKey,
-      },
-      appuntamenti: appointments.map((appointment) => {
-        const start = toShopTime(appointment.start);
-        return {
-          giorno: start.dateKey,
-          ora: formatMinutes(start.minutes),
-          durata_minuti: (appointment.end - appointment.start) / MINUTE_MS,
-          servizio: names.get(appointment.serviceId)!,
-          stato: STATUS_LABELS[appointment.status],
-          nota: appointment.notes ?? null,
-        };
-      }),
-    };
+    return data;
   },
 });

@@ -4,7 +4,8 @@ import { overlaps } from '../shared/slots';
 import { withClientAndService } from './agenda';
 import { appError, staffMutation, staffQuery } from './lib/access';
 import { recordAudit } from './lib/audit';
-import { appointmentsInRange, blocksInRange, isValidInstant, MAX_BLOCK_MS } from './lib/schedule';
+import { announce } from './lib/notify';
+import { appointmentsInRange, blocksInRange, isValidInstant, MAX_BLOCK_MS, MAX_TIMED_BLOCK_MS } from './lib/schedule';
 
 /** I blocchi che non sono ancora finiti all'istante `from`, dal più vicino. */
 export const list = staffQuery({
@@ -59,6 +60,9 @@ export const create = staffMutation({
     if (args.end - args.start > MAX_BLOCK_MS) {
       throw appError('INVALID', 'Un blocco può durare al massimo un anno.');
     }
+    if (!args.allDay && args.end - args.start > MAX_TIMED_BLOCK_MS) {
+      throw appError('INVALID', 'Per più di un giorno scegli una chiusura a giornate intere.');
+    }
     const reason = (args.reason ?? '').trim();
     if (reason.length > 80) {
       throw appError('INVALID', 'Il motivo è troppo lungo (massimo 80 caratteri).');
@@ -71,6 +75,12 @@ export const create = staffMutation({
       for (const appointment of appointments) {
         if (appointment.status === 'confirmed' && overlaps(interval, appointment)) {
           await ctx.db.patch('appointments', appointment._id, { status: 'cancelled_by_shop' });
+          await announce(
+            ctx,
+            await ctx.db.get('clients', appointment.clientId),
+            appointment._id,
+            'shop',
+          );
           cancelled += 1;
         }
       }
